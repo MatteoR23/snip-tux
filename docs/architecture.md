@@ -1,0 +1,118 @@
+# Architecture
+
+This document describes the design of Snip Tux. It is intentionally short and
+living; update it when a decision changes. Platform limitations live in
+[platform-support.md](platform-support.md).
+
+## Goals and constraints
+
+- Native GTK4 application, small binary, no Electron/Qt/Python runtime.
+- amd64 and arm64 Linux.
+- GTK 4.18 and libadwaita 1.7 are the API floor; do not use newer APIs.
+- 0.1 is X11-only. Wayland is a separate phase with separate backends.
+- No GSettings/dconf. Configuration is a TOML file.
+- No telemetry, no network access at runtime.
+
+## Backend model
+
+Pixel acquisition, overlay rendering, and window geometry are independent:
+
+| Component | Responsibility | Implementations |
+|---|---|---|
+| `PixelSource` | produce per-output frames | X11 (XShm), wlroots screencopy, ext-image-copy-capture, KWin `ScreenShot2`, portal |
+| `OverlayHost` | draw the frozen desktop and selection UI | X11 full-desktop canvas, layer-shell surface per output |
+| `WindowProvider` | window geometries for window mode | EWMH, sway IPC, Hyprland IPC, niri IPC, KWin `queryWindowInfo` |
+
+Runtime selection order:
+
+1. X11 session: X11 pixel source + X11 canvas overlay + EWMH windows.
+2. KDE Wayland (unsandboxed): KWin `ScreenShot2` + layer-shell + KWin window pick.
+3. wlroots/niri Wayland: screencopy + layer-shell + compositor IPC where available.
+4. Other Wayland / Flatpak: portal pixels + layer-shell overlay if available;
+   otherwise fullscreen capture into the editor (no rectangle overlay).
+5. GNOME Wayland: unsupported, detected and rejected with exit code 3.
+
+## Coordinate model
+
+- The overlay and selection state live in **logical** coordinates.
+- Each output contributes a frame at its native **physical** resolution.
+- `Output` records logical rect, scale, transform, connector name, and primary flag.
+- A selection is normalized before use (any drag direction, clamped to the layout).
+- Within one output: export native pixels, 1:1.
+- Multi-output, same scale: stitch at native resolution.
+- Mixed DPI: export at the scale of the output with the largest intersection
+  area; document the result and test it.
+- X11 root coordinates are non-negative. Negative logical coordinates exist on
+  Wayland and in the internal model; they are covered by unit tests.
+- Rotated outputs are transformed from their protocol transform before stitching.
+
+## Capture flow
+
+1. Hide the main window and wait for the compositor/server to settle.
+2. Capture all outputs **before** mapping any overlay window.
+3. Show the overlay (one canvas on X11, one layer surface per output on Wayland).
+4. On confirm, compose the selection from the per-output frames and open the editor.
+5. On cancel, drop the frames and restore focus.
+
+The overlay never appears in the captured frames. Cursor capture is disabled by
+default.
+
+## Settings
+
+- Path: `${XDG_CONFIG_HOME:-~/.config}/snip-tux/config.toml`.
+- Parsed with `serde`, defaults for missing keys, unknown keys ignored.
+- Written with `toml_edit` so comments and unknown keys survive.
+- Invalid values never overwrite the file; `--doctor` reports the problem.
+- Precedence: CLI > environment > config > defaults.
+
+## Event loop and threads
+
+- GTK4/GLib main loop owns all UI.
+- Capture runs off the main loop (worker thread); frames are handed back as
+  `glib::Bytes`/`gdk::Texture` on the main thread.
+- D-Bus uses GIO (`gio::DBusConnection`), not a separate async runtime.
+  This covers the portal, KWin `ScreenShot2`, and GlobalShortcuts.
+- Wayland screencopy uses a dedicated `wayland-client` connection and blocking
+  dispatch in the worker thread; the GTK connection is used only for surfaces.
+
+## Security and robustness
+
+- Temporary files are created with mode 0600 in a private directory.
+- No network access, no telemetry, no shell interpolation of user input.
+- External commands (e.g. tesseract) are invoked with argument arrays.
+- Capture failures leave no half-mapped overlay and no stuck keyboard grab.
+- `unsafe` is limited to shm/mmap handling in capture backends.
+
+## Module map
+
+```
+src/
+├── main.rs        CLI, --version, --doctor, early GNOME Wayland rejection
+├── app.rs         GTK application, actions, single instance
+├── config.rs      TOML load/save, defaults, migration
+├── display.rs     output model, layout, DPI math (pure, unit-tested)
+├── capture/       pixel sources (x11, wayland, kwin, portal)
+├── windows/       window geometry providers
+├── overlay/       selection state, hint bar, rendering
+├── editor/        document, tools, export, OCR
+├── clipboard.rs   image/text clipboard
+├── hotkey.rs      GlobalShortcuts portal + X11 fallback
+└── tray.rs        StatusNotifierItem
+```
+
+The skeleton in this phase creates the module boundaries; implementations land
+in the phase that needs them.
+
+## Version pinning
+
+| Component | Version | Reason |
+|---|---|---|
+| Rust | 1.85.1 | edition 2024; matches Debian 13 toolchain |
+| GTK | 4.18 | API floor; Debian 13 ships 4.18.6 |
+| libadwaita | 1.7 | API floor; Debian 13 ships 1.7.6 |
+| gtk4/gdk4 crate | 0.10.3 | last line supporting Rust 1.85 |
+| libadwaita crate | 0.8.1 | pairs with gtk4 0.10 |
+| gtk4-layer-shell crate | 0.7.1 | pairs with gtk4 0.10 |
+| image crate | 0.25.9 | 0.25.10 requires Rust 1.88 |
+
+Do not bump these without a recorded decision in the active plan.

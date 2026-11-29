@@ -1,0 +1,82 @@
+.TH SNIP-TUX 1 "2026-11-30" "snip-tux 0.1.0" "User Commands"
+.SH NAME
+snip-tux \- capture and annotate screenshots
+.SH SYNOPSIS
+.B snip-tux
+.RI [ OPTIONS ]
+.SH DESCRIPTION
+.B snip-tux
+is a native screenshot tool for Linux with a workflow inspired by the Windows 11
+Snipping Tool. With no capture option it opens the main window; with a capture
+option it starts the corresponding mode directly.
+.SH OPTIONS
+.TP
+.B \-\-rect
+Capture a rectangular region.
+.TP
+.B \-\-window
+Capture a single window.
+.TP
+.B \-\-fullscreen
+Capture the entire desktop (all monitors by default).
+.TP
+.B \-\-mode \fIMODE\fR
+Select the capture mode: \fBrectangle\fR, \fBwindow\fR, \fBfullscreen\fR, or
+\fBfreeform\fR.
+.TP
+.B \-\-delay \fISECONDS\fR
+Wait before capturing. Typical values are 0, 3, 5, and 10.
+.TP
+.B \-\-no-editor
+Copy or save the capture without opening the editor.
+.TP
+.B \-\-exit-after
+Exit after the capture instead of staying resident.
+.TP
+.B \-\-config \fIPATH\fR
+Use an alternative configuration file.
+.TP
+.B \-\-doctor
+Print environment and backend diagnostics, then exit. Works without a display.
+.TP
+.B \-\-version
+Print the version and exit.
+.TP
+.B \-\-help
+Print the help message and exit.
+.SH FILES
+.TP
+.I ${XDG_CONFIG_HOME:-~/.config}/snip-tux/config.toml
+User configuration. See
+.I /usr/share/doc/snip-tux/config.toml.example
+for a documented example.
+.SH ENVIRONMENT
+.TP
+.B DISPLAY
+X11 display. Required for the X11 backend.
+.TP
+.B WAYLAND_DISPLAY
+Wayland display. Required for the Wayland backends.
+.TP
+.B XDG_SESSION_TYPE
+Session type, used for backend selection and diagnostics.
+.TP
+.B XDG_CONFIG_HOME
+Base directory for user configuration.
+.SH EXIT STATUS
+.TP
+.B 0
+Success.
+.TP
+.B 1
+Unexpected error.
+.TP
+.B 2
+Invalid command line.
+.TP
+.B 3
+Unsupported environment. GNOME Wayland is rejected by design.
+.SH SEE ALSO
+.BR grim (1),
+.BR slurp (1),
+.BR gnome-screenshot (1)

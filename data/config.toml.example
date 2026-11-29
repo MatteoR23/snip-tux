@@ -1,0 +1,38 @@
+version = 1
+
+[capture]
+# rectangle | window | fullscreen | freeform
+mode = "rectangle"
+# 0 | 3 | 5 | 10
+delay = 0
+# all | active
+fullscreen_scope = "all"
+
+[after_capture]
+copy = true
+open_editor = true
+auto_save = false
+
+[save]
+directory = "~/Pictures/Screenshots"
+template = "Snip %Y-%m-%d %H-%M-%S"
+format = "png" # png | jpeg | webp
+jpeg_quality = 92
+
+[editor]
+default_tool = "pen"
+pen_color = "#e01b24"
+pen_width = 4
+highlighter_color = "#ffd400"
+highlighter_width = 18
+zoom = "fit" # fit | 100
+
+[hotkey]
+enabled = true
+accelerator = "<Super><Shift>s"
+
+[tray]
+enabled = true
+
+[ocr]
+language = "ita+eng"

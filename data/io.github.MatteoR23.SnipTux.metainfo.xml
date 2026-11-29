@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.MatteoR23.SnipTux</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+
+  <name>Snip Tux</name>
+  <summary>Capture and annotate screenshots</summary>
+  <developer id="io.github.matteor23">
+    <name>MatteoR91</name>
+  </developer>
+
+  <description>
+    <p>
+      Snip Tux is a native screenshot tool for Linux inspired by the Windows 11
+      Snipping Tool.
+    </p>
+    <ul>
+      <li>Rectangle, window, and fullscreen capture</li>
+      <li>Multi-monitor layouts with mixed DPI and rotated outputs</li>
+      <li>Capture delay and automatic clipboard copy</li>
+      <li>Annotation editor with crop, pen, highlighter, and OCR</li>
+    </ul>
+    <p>
+      Support starts with X11. KDE Plasma Wayland and wlroots-based compositors
+      are planned next. GNOME Wayland is not supported because the shell does not
+      allow third-party applications to capture the screen and draw an overlay.
+    </p>
+  </description>
+
+  <launchable type="desktop-id">io.github.MatteoR23.SnipTux.desktop</launchable>
+  <provides>
+    <binary>snip-tux</binary>
+  </provides>
+
+  <categories>
+    <category>Graphics</category>
+  </categories>
+
+  <url type="homepage">https://github.com/MatteoR23/snip-tux</url>
+  <url type="bugtracker">https://github.com/MatteoR23/snip-tux/issues</url>
+
+  <content_rating type="oars-1.1"/>
+
+  <releases>
+    <release version="0.1.0" date="2026-11-30" type="development">
+      <description>
+        <p>Initial development release: X11 capture and the project skeleton.</p>
+      </description>
+    </release>
+  </releases>
+</component>

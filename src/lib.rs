@@ -1,0 +1,16 @@
+#![deny(unsafe_code)]
+//! Snip Tux library crate.
+//!
+//! The binary in `src/main.rs` is intentionally thin: capture, overlay, editor,
+//! and configuration logic live here so they can be tested without a display.
+
+pub mod app;
+pub mod capture;
+pub mod clipboard;
+pub mod config;
+pub mod display;
+pub mod editor;
+pub mod hotkey;
+pub mod overlay;
+pub mod tray;
+pub mod windows;

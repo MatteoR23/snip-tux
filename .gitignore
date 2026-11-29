@@ -1,0 +1,12 @@
+/target
+/.docker-target
+/dist
+
+*.deb
+*.pkg.tar.*
+*.AppImage
+
+.DS_Store
+*.swp
+.idea/
+.vscode/

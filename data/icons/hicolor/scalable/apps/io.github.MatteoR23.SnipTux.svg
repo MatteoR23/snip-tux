@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Snip Tux">
+  <title>Snip Tux</title>
+  <rect x="6" y="6" width="116" height="116" rx="26" fill="#1f2328"/>
+  <rect x="28" y="28" width="72" height="72" rx="8" fill="none" stroke="#f6f6f6" stroke-width="4" stroke-dasharray="10 8" opacity="0.85"/>
+  <path d="M38 22H22V38" fill="none" stroke="#f6f6f6" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M90 22H106V38" fill="none" stroke="#f6f6f6" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M22 90V106H38" fill="none" stroke="#f6f6f6" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M106 90V106H90" fill="none" stroke="#f6f6f6" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="64" cy="64" r="16" fill="none" stroke="#f6f6f6" stroke-width="3" opacity="0.55"/>
+  <circle cx="64" cy="64" r="8" fill="#e01b24"/>
+</svg>

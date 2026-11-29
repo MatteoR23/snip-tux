@@ -1,0 +1,30 @@
+[Desktop Entry]
+Type=Application
+Name=Snip Tux
+GenericName=Screenshot Tool
+GenericName[it]=Strumento di cattura
+Comment=Capture and annotate screenshots
+Comment[it]=Cattura e annota screenshot
+Exec=snip-tux
+TryExec=snip-tux
+Icon=io.github.MatteoR23.SnipTux
+Terminal=false
+Categories=Graphics;
+Keywords=screenshot;snip;capture;annotate;screen;
+StartupNotify=true
+Actions=SnipRect;SnipWindow;SnipFullscreen;
+
+[Desktop Action SnipRect]
+Name=Capture Rectangle
+Name[it]=Cattura rettangolo
+Exec=snip-tux --rect
+
+[Desktop Action SnipWindow]
+Name=Capture Window
+Name[it]=Cattura finestra
+Exec=snip-tux --window
+
+[Desktop Action SnipFullscreen]
+Name=Capture Fullscreen
+Name[it]=Cattura schermo intero
+Exec=snip-tux --fullscreen
