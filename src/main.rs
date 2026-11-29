@@ -4,7 +4,7 @@
 //! Parsing happens before GTK is initialized so `--version`, `--doctor`, and
 //! unsupported-environment errors work without a display.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, ValueEnum};
@@ -99,7 +99,7 @@ fn is_gnome_wayland() -> bool {
     desktop.to_ascii_lowercase().contains("gnome")
 }
 
-fn doctor(config: &PathBuf) -> ExitCode {
+fn doctor(config: &Path) -> ExitCode {
     println!("snip-tux {}", env!("CARGO_PKG_VERSION"));
     println!("session: {}", env_or_unknown("XDG_SESSION_TYPE"));
     println!("desktop: {}", env_or_unknown("XDG_CURRENT_DESKTOP"));
@@ -155,7 +155,7 @@ fn main() -> ExitCode {
         return ExitCode::from(UNSUPPORTED_EXIT_CODE);
     }
 
-    let mode = cli.mode.or_else(|| {
+    let mode = cli.mode.or({
         if cli.rect {
             Some(CaptureMode::Rectangle)
         } else if cli.window {
