@@ -107,14 +107,19 @@ priority = "optional"
 depends = "libgtk-4-1 (>= 4.18), libadwaita-1-0 (>= 1.7), libc6 (>= 2.41)"
 extended-description = """
 Snip Tux is a native screenshot tool for Linux with a workflow inspired by
-the Windows 11 Snipping Tool. It captures a rectangle, a single window, or
-the whole desktop, and keeps multi-monitor layouts with mixed DPI and
-rotated outputs correct. Captures open an annotation editor with crop, pen,
-highlighter, and OCR.
+the Windows 11 Snipping Tool. A capture starts immediately, in rectangle,
+single window, whole desktop, or freeform mode, with a floating bar over the
+frozen screen to switch mode before selecting. Multi-monitor layouts with
+mixed DPI and rotated outputs are kept correct.
 
-Support starts with X11. KDE Plasma Wayland and wlroots-based compositors
-are planned next. GNOME Wayland is not supported, because the shell does
-not allow third-party applications to capture the screen or draw an overlay.
+Captures open an editor with crop, pen, highlighter, eraser, ruler,
+undo/redo and fit/100% zoom, then go to the clipboard or to disk as PNG,
+JPEG or WebP.
+
+Support starts with X11. OCR, the global shortcut and the tray icon are not
+part of this release. Wayland is planned: KDE and wlroots through
+layer-shell, GNOME through the screenshot portal. GNOME Shell extensions
+are never used.
 """
 assets = [
     ["target/release/snip-tux", "usr/bin/", "755"],

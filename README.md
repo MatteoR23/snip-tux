@@ -82,7 +82,9 @@ snip-tux --delay 3       # wait 3 seconds before capturing
 snip-tux --doctor        # environment diagnostics, no display required
 ```
 
-When no capture flag is given, the application opens its main window.
+When no capture flag is given, the capture starts in the mode from the
+configuration file. The floating bar over the frozen screen switches between
+rectangle, window, fullscreen and freeform before selecting.
 
 ## Configuration
 

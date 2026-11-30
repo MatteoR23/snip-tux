@@ -41,7 +41,6 @@ pub struct Startup {
     pub mode: Option<CaptureMode>,
     pub delay: Duration,
     pub open_editor: bool,
-    pub exit_after: bool,
     pub config_path: PathBuf,
 }
 

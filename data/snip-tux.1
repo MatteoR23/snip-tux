@@ -7,8 +7,9 @@ snip-tux \- capture and annotate screenshots
 .SH DESCRIPTION
 .B snip-tux
 is a native screenshot tool for Linux with a workflow inspired by the Windows 11
-Snipping Tool. With no capture option it opens the main window; with a capture
-option it starts the corresponding mode directly.
+Snipping Tool. With no capture option it starts a capture in the mode set in the
+configuration file; with a capture option it starts that mode directly. The mode
+can be changed from the floating bar over the frozen screen.
 .SH OPTIONS
 .TP
 .B \-\-rect
@@ -29,9 +30,6 @@ Wait before capturing. Typical values are 0, 3, 5, and 10.
 .TP
 .B \-\-no-editor
 Copy or save the capture without opening the editor.
-.TP
-.B \-\-exit-after
-Exit after the capture instead of staying resident.
 .TP
 .B \-\-config \fIPATH\fR
 Use an alternative configuration file.
@@ -75,7 +73,8 @@ Unexpected error.
 Invalid command line.
 .TP
 .B 3
-Unsupported environment. GNOME Wayland is rejected by design.
+Unsupported environment. GNOME Wayland is rejected until the portal backend
+lands (plan ai/plans/2026-12-01_0031_gnome-support.md).
 .SH SEE ALSO
 .BR grim (1),
 .BR slurp (1),

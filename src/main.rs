@@ -54,10 +54,6 @@ struct Cli {
     #[arg(long)]
     no_editor: bool,
 
-    /// Exit after capturing instead of staying resident.
-    #[arg(long)]
-    exit_after: bool,
-
     /// Use an alternative configuration file.
     #[arg(long, value_name = "PATH")]
     config: Option<PathBuf>,
@@ -209,7 +205,6 @@ fn main() -> ExitCode {
         mode,
         delay: Duration::from_secs(cli.delay),
         open_editor: !cli.no_editor,
-        exit_after: cli.exit_after,
         config_path,
     };
 
