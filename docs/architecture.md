@@ -70,9 +70,14 @@ ask the window manager to place a window at a specific position. The X11 canvas
 is therefore made override-redirect and configured directly through the server:
 
 1. create an undecorated `GtkWindow` sized to the virtual desktop;
-2. on `realize`, take the XID from `gdk_x11_surface_get_xid`;
-3. set `override_redirect`, `ConfigureWindow` to the virtual bounds stacked
-   above, then `SetInputFocus` so the overlay receives keys.
+2. on `realize`, take the XID from `gdk_x11_surface_get_xid` and set
+   `override_redirect`, so no window manager ever manages it;
+3. after `map`, call `ConfigureWindow` again with the virtual bounds. This step
+   is not optional: `gtk_window_present()` clamps a toplevel to the workarea of
+   the monitor it lands on, so the geometry set before mapping is overwritten.
+   On XFCE a 3840x1080 desktop otherwise becomes 1920x1050, one monitor minus
+   the panel;
+4. `SetInputFocus`, so the overlay receives Esc and drag events.
 
 The alternative, one `fullscreen()` window per monitor, stays inside GTK but
 needs N windows and a shared selection state. The single-canvas variant is what

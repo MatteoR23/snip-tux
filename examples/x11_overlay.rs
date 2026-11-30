@@ -439,41 +439,29 @@ fn run_overlay(args: &Args) -> Result<()> {
     window.add_controller(keys);
 
     // --- X11 placement ------------------------------------------------
-    // GTK4 has no way to position a window. The canvas is therefore made
-    // override-redirect and configured directly, which is what the canvas
-    // decision hinges on.
+    // GTK4 has no way to position a window, and `gtk_window_present()` clamps a
+    // toplevel to the workarea of the monitor it lands on. The canvas is
+    // therefore made override-redirect so no window manager manages it, and its
+    // geometry is forced again after the window is mapped, once GTK has had its
+    // say.
     let x11_connection = Rc::new(
         x11rb::connect(None)
             .context("opening a second X connection for placement")?
             .0,
     );
+
     window.connect_realize({
         let x11_connection = Rc::clone(&x11_connection);
         move |window| {
-            let Some(surface) = window.surface() else {
-                eprintln!("error: the window has no surface after realize");
-                return;
-            };
-            let Some(x11_surface) = surface.downcast_ref::<gdk4_x11::X11Surface>() else {
-                eprintln!("error: the surface is not an X11 surface");
+            let Some(xid) = xid_of(window) else {
+                eprintln!("error: the window has no X11 surface after realize");
                 return;
             };
 
-            // gdk4-x11 exposes the id as u64; the X11 protocol uses u32.
-            let xid = x11_surface.xid() as u32;
             let result: Result<(), x11rb::errors::ConnectionError> = (|| {
                 x11_connection.change_window_attributes(
                     xid,
                     &ChangeWindowAttributesAux::new().override_redirect(1),
-                )?;
-                x11_connection.configure_window(
-                    xid,
-                    &ConfigureWindowAux::new()
-                        .x(0)
-                        .y(0)
-                        .width(width as u32)
-                        .height(height as u32)
-                        .stack_mode(StackMode::ABOVE),
                 )?;
                 x11_connection.set_input_focus(InputFocus::PARENT, xid, 0u32)?;
                 x11_connection.flush()?;
@@ -481,8 +469,10 @@ fn run_overlay(args: &Args) -> Result<()> {
             })();
 
             if let Err(error) = result {
-                eprintln!("warning: could not place the overlay: {error}");
+                eprintln!("warning: could not make the canvas override-redirect: {error}");
             }
+
+            force_geometry(&x11_connection, xid, width, height);
         }
     });
 
@@ -494,26 +484,92 @@ fn run_overlay(args: &Args) -> Result<()> {
     });
 
     if let Some(hold) = args.hold {
-        glib::timeout_add_local_once(hold, {
-            let window = window.clone();
-            move || {
-                let (width, height) = (window.width(), window.height());
-                println!("held at {width}x{height}");
-                window.close();
-            }
+        let window = window.clone();
+        let main_loop = main_loop.clone();
+        glib::timeout_add_local_once(hold, move || {
+            println!("held at {}x{}", window.width(), window.height());
+            window.close();
+            // `close()` alone is not enough: with a window manager the toplevel
+            // may survive it, and the process would hang in `run()`.
+            main_loop.quit();
         });
     }
 
-    window.connect_map(|window| {
-        // Report the size after allocation settles, not at map time.
-        let window = window.clone();
-        glib::timeout_add_local_once(Duration::from_millis(150), move || {
-            println!("mapped: {}x{}", window.width(), window.height());
-        });
+    window.connect_map({
+        let x11_connection = Rc::clone(&x11_connection);
+
+        move |window| {
+            // GTK has already clamped the toplevel by now, so force the real
+            // geometry once more.
+            let early = window.clone();
+            let connection = Rc::clone(&x11_connection);
+            glib::timeout_add_local_once(Duration::from_millis(50), move || {
+                if let Some(xid) = xid_of(&early) {
+                    force_geometry(&connection, xid, width, height);
+                }
+            });
+
+            let late = window.clone();
+            let connection = Rc::clone(&x11_connection);
+            glib::timeout_add_local_once(Duration::from_millis(300), move || {
+                println!("mapped: {}x{}", late.width(), late.height());
+
+                let Some(xid) = xid_of(&late) else {
+                    return;
+                };
+                if let Ok(Ok(geometry)) = connection.get_geometry(xid).map(|cookie| cookie.reply())
+                {
+                    println!(
+                        "x11 geometry: {},{} {}x{}",
+                        geometry.x, geometry.y, geometry.width, geometry.height
+                    );
+                }
+                if let Ok(Ok(attributes)) = connection
+                    .get_window_attributes(xid)
+                    .map(|cookie| cookie.reply())
+                {
+                    println!("override_redirect: {}", attributes.override_redirect);
+                }
+            });
+        }
     });
 
     window.present();
     main_loop.run();
 
     Ok(())
+}
+
+/// The X11 window id behind a GTK window.
+fn xid_of(window: &gtk4::Window) -> Option<u32> {
+    let surface = window.surface()?;
+    let x11_surface = surface.downcast_ref::<gdk4_x11::X11Surface>()?;
+    // gdk4-x11 exposes the id as u64; the X11 protocol uses u32.
+    Some(x11_surface.xid() as u32)
+}
+
+/// Place the canvas over the whole virtual desktop and keep it on top.
+fn force_geometry(
+    connection: &x11rb::rust_connection::RustConnection,
+    xid: u32,
+    width: i32,
+    height: i32,
+) {
+    let result: Result<(), x11rb::errors::ConnectionError> = (|| {
+        connection.configure_window(
+            xid,
+            &ConfigureWindowAux::new()
+                .x(0)
+                .y(0)
+                .width(width as u32)
+                .height(height as u32)
+                .stack_mode(StackMode::ABOVE),
+        )?;
+        connection.flush()?;
+        Ok(())
+    })();
+
+    if let Err(error) = result {
+        eprintln!("warning: could not size the canvas: {error}");
+    }
 }
