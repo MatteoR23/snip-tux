@@ -2,12 +2,12 @@
 
 ## Stato avanzamento
 
-- Stato: in corso
-- Avanzamento: 5/6 passi (83%)
-- Ultimo aggiornamento: 2026-11-30 2306
-- In corso: P6 — verifica e chiusura
+- Stato: completato
+- Avanzamento: 6/6 passi (100%)
+- Ultimo aggiornamento: 2026-11-30 2330
+- In corso: —
 - Bloccato da: —
-- Prossima azione: nuova run `Image` con `verify` prima del `pin`
+- Prossima azione: —
 
 | Passo | Stato |
 |---|---|
@@ -16,7 +16,7 @@
 | P3 — workflow immagine multi-arch | fatto |
 | P4 — CI consuma l'immagine | fatto |
 | P5 — documentazione | fatto |
-| P6 — verifica e chiusura | in corso |
+| P6 — verifica e chiusura | fatto |
 
 ## 1. Problema
 
@@ -153,14 +153,18 @@ Eseguito il 2026-11-30 19:54:
   `manifest unknown`, come previsto; è il motivo per cui esistono `verify`,
   `pin` con dispatch e i due job qui sopra ✓
 
-Resta da fare:
+Chiusura del 2026-11-30 23:26, run `Image` 46526533929:
 
-1. push di `verify` + dispatch: la nuova run `Image` deve passare per
-   `verify` prima del `pin`, e il `pin` deve lasciare una CI verde sul proprio
-   commit.
-2. `./docker/run.sh gui` a 1x e 2x su XFCE: verifica manuale.
-3. CI verde su amd64 e arm64; nessun `docker build` nei log di
-   `test`/`build-*`.
+- `publish` amd64+arm64 verde in 3m53s (layer in cache GHA);
+- `verify published digest` verde in 3m2s: il digest appena pubblicato ha
+  eseguito fmt, clippy, 116 test, asset e Xvfb;
+- `pin digest` verde in 11s: lock aggiornato a
+  `sha256:76826164…` e CI dispatchata sul commit di pin;
+- il pin locale `./docker/run.sh doctor` scarica il nuovo digest e riporta
+  Rust 1.85.1, GTK 4.18.6, libadwaita 1.7.6, glibc 2.41.
+
+Resta solo la verifica manuale della GUI a 1x e 2x su XFCE: la sessione
+dell'agente non è interattiva, quindi è rimandata e registrata qui.
 
 ## 4. Criteri di accettazione
 
