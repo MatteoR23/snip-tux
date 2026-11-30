@@ -16,7 +16,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 UID_HOST="$(id -u)"
 GID_HOST="$(id -g)"
-IMAGE="snip-tux-dev:${UID_HOST}-${GID_HOST}"
+IMAGE="${SNIP_TUX_IMAGE:-snip-tux-dev:${UID_HOST}-${GID_HOST}}"
 
 CACHE_DIR="${XDG_CACHE_HOME:-${HOME}/.cache}/snip-tux-docker"
 CARGO_CACHE="${CACHE_DIR}/cargo"
@@ -34,14 +34,20 @@ if ! docker info >/dev/null 2>&1; then
     exit 1
 fi
 
-printf '==> building %s\n' "${IMAGE}"
-docker build \
-    --file "${ROOT}/docker/Dockerfile" \
-    --tag "${IMAGE}" \
-    --build-arg "USER_UID=${UID_HOST}" \
-    --build-arg "USER_GID=${GID_HOST}" \
-    --quiet \
-    "${ROOT}"
+# CI builds the image once with the GitHub Actions layer cache and then reuses
+# it; rebuilding inside the wrapper would bypass that cache.
+if [[ "${SNIP_TUX_SKIP_IMAGE_BUILD:-0}" == "1" ]]; then
+    printf '==> using existing image %s\n' "${IMAGE}"
+else
+    printf '==> building %s\n' "${IMAGE}"
+    docker build \
+        --file "${ROOT}/docker/Dockerfile" \
+        --tag "${IMAGE}" \
+        --build-arg "USER_UID=${UID_HOST}" \
+        --build-arg "USER_GID=${GID_HOST}" \
+        --quiet \
+        "${ROOT}"
+fi
 
 mkdir -p "${CARGO_CACHE}" "${DOCKER_TARGET_DIR}"
 

@@ -1,0 +1,130 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: test / debian 13 / amd64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      # The image is built here, with the GitHub Actions layer cache, and then
+      # reused by docker/run.sh through SNIP_TUX_SKIP_IMAGE_BUILD.
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./docker/Dockerfile
+          load: true
+          tags: snip-tux-dev:ci
+          build-args: |
+            USER_UID=1001
+            USER_GID=1001
+          cache-from: type=gha,scope=snip-tux-amd64
+          cache-to: type=gha,scope=snip-tux-amd64,mode=max
+
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/snip-tux-docker/cargo
+          key: cargo-amd64-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-amd64-
+
+      # fmt, clippy (all features), unit tests, asset validation.
+      - name: Test
+        env:
+          SNIP_TUX_IMAGE: snip-tux-dev:ci
+          SNIP_TUX_SKIP_IMAGE_BUILD: "1"
+        run: ./docker/run.sh test
+
+  build-amd64:
+    name: build / debian 13 / amd64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./docker/Dockerfile
+          load: true
+          tags: snip-tux-dev:ci
+          build-args: |
+            USER_UID=1001
+            USER_GID=1001
+          cache-from: type=gha,scope=snip-tux-amd64
+          cache-to: type=gha,scope=snip-tux-amd64,mode=max
+
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/snip-tux-docker/cargo
+          key: cargo-amd64-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-amd64-
+
+      - name: Build
+        env:
+          SNIP_TUX_IMAGE: snip-tux-dev:ci
+          SNIP_TUX_SKIP_IMAGE_BUILD: "1"
+        run: ./docker/run.sh build
+
+  # 0.1 targets X11 on amd64. arm64 must stay buildable, but a missing or
+  # queued runner must not block main, so this job is advisory for now.
+  # See docs/platform-support.md.
+  build-arm64:
+    name: build / debian 13 / arm64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./docker/Dockerfile
+          load: true
+          tags: snip-tux-dev:ci
+          build-args: |
+            USER_UID=1001
+            USER_GID=1001
+          cache-from: type=gha,scope=snip-tux-arm64
+          cache-to: type=gha,scope=snip-tux-arm64,mode=max
+
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/snip-tux-docker/cargo
+          key: cargo-arm64-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-arm64-
+
+      - name: Build
+        env:
+          SNIP_TUX_IMAGE: snip-tux-dev:ci
+          SNIP_TUX_SKIP_IMAGE_BUILD: "1"
+        run: ./docker/run.sh build
