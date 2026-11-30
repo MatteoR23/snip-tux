@@ -94,6 +94,10 @@ required-features = ["x11"]
 name = "x11_overlay"
 required-features = ["x11"]
 
+[[example]]
+name = "layer_shell_probe"
+required-features = ["wayland"]
+
 [package.metadata.deb]
 maintainer = "MatteoR91 <matteorosada@gmail.com>"
 copyright = "2026, MatteoR91 <matteorosada@gmail.com>"
