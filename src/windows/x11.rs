@@ -254,14 +254,6 @@ impl X11Windows {
         );
         Some(outer_rect(inner, self.frame_extents(window)))
     }
-
-    fn windows_at(&self, point: (i32, i32)) -> Result<Vec<WindowInfo>> {
-        let windows = self.windows()?;
-        Ok(windows
-            .into_iter()
-            .filter(|window| window.rect.contains(point))
-            .collect())
-    }
 }
 
 impl WindowProvider for X11Windows {
@@ -308,13 +300,6 @@ impl WindowProvider for X11Windows {
 
         Ok(result)
     }
-}
-
-/// The topmost window under `point`, if any.
-pub fn window_at(provider: &X11Windows, point: (i32, i32)) -> Result<Option<WindowInfo>> {
-    // `_NET_CLIENT_LIST` is bottom-to-top in practice on the tested window
-    // managers; the last match is the visible one.
-    Ok(provider.windows_at(point)?.pop())
 }
 
 fn atom(connection: &RustConnection, name: &str) -> Result<u32> {

@@ -41,8 +41,10 @@ silently failing. See [docs/platform-support.md](docs/platform-support.md).
 - `config.toml` in `~/.config/snip-tux/` (no GSettings, no dconf)
 - CLI flags for scripting and desktop shortcuts
 
-Later releases add Wayland backends, freeform selection, the full annotation
-editor, OCR, global shortcuts, and the tray icon.
+Rectangle, window, fullscreen, and freeform capture work today, with an editor
+that has crop, pen, highlighter, eraser, ruler, undo/redo, and 1:1 or fit zoom.
+Later releases add OCR, the global shortcut and tray icon, and Wayland
+backends.
 
 ## Requirements
 

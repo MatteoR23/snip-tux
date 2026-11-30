@@ -63,6 +63,7 @@ pub fn open(
 
     let undo = gtk4::Button::with_label("Undo");
     let redo = gtk4::Button::with_label("Redo");
+    let reset_crop = gtk4::Button::with_label("Reset crop");
     let zoom = gtk4::Button::with_label(zoom_label(config.editor.zoom));
     let copy = gtk4::Button::with_label("Copy");
     let save = gtk4::Button::with_label("Save");
@@ -73,6 +74,7 @@ pub fn open(
     header.pack_end(&save);
     header.pack_end(&copy);
     header.pack_end(&zoom);
+    header.pack_end(&reset_crop);
     header.pack_end(&redo);
     header.pack_end(&undo);
 
@@ -109,6 +111,12 @@ pub fn open(
         zoom.connect_clicked(move |button| {
             preview.toggle_zoom();
             button.set_label(zoom_label(preview.zoom()));
+        });
+    }
+    {
+        let preview = preview.clone();
+        reset_crop.connect_clicked(move |_| {
+            preview.clear_crop();
         });
     }
     {

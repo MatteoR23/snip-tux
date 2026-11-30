@@ -9,7 +9,7 @@
 //! second launch re-activates the running process instead of starting a second
 //! capture.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -19,7 +19,7 @@ use gtk4::prelude::*;
 use crate::capture::{self, PixelSource, compose_selection};
 use crate::clipboard;
 use crate::config::{CaptureMode, Config, FullscreenScope};
-use crate::display::{Rect, virtual_bounds};
+use crate::display::virtual_bounds;
 use crate::editor::{Document, export, window as editor_window};
 use crate::overlay::{SelectionMode, x11 as overlay_x11};
 use crate::windows;
@@ -306,17 +306,6 @@ pub fn selection_mode(mode: CaptureMode) -> SelectionMode {
         CaptureMode::Fullscreen => SelectionMode::Fullscreen,
         CaptureMode::Freeform => SelectionMode::Freeform,
     }
-}
-
-/// The virtual desktop bounds, for callers that need to pre-size a canvas.
-pub fn desktop_bounds(outputs: &[crate::display::Output]) -> Option<Rect> {
-    virtual_bounds(outputs)
-}
-
-/// Read the configuration for `--doctor`, reporting the parse error instead of
-/// failing.
-pub fn doctor_config(path: &Path) -> Result<Config> {
-    Config::load(path)
 }
 
 #[cfg(test)]
