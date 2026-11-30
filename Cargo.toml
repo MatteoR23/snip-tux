@@ -84,7 +84,7 @@ strip = "symbols"
 [package.metadata.deb]
 maintainer = "MatteoR91 <matteorosada@gmail.com>"
 copyright = "2026, MatteoR91 <matteorosada@gmail.com>"
-license-file = ["LICENSE", 0]
+license-file = ["LICENSE"]
 section = "graphics"
 priority = "optional"
 depends = "libgtk-4-1 (>= 4.18), libadwaita-1-0 (>= 1.7), libc6 (>= 2.39)"
