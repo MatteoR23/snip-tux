@@ -4,11 +4,10 @@
 //! layer-shell surface per output. The selection state machine and rendering
 //! are shared; only the host window differs.
 
-/// Capture mode currently shown by the overlay.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SelectionMode {
-    Rectangle,
-    Window,
-    Fullscreen,
-    Freeform,
-}
+pub mod mask;
+pub mod state;
+
+#[cfg(feature = "x11")]
+pub mod x11;
+
+pub use state::{Phase, Selection, SelectionMode};

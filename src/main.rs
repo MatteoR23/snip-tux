@@ -6,8 +6,11 @@
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Duration;
 
 use clap::{Parser, ValueEnum};
+use snip_tux::app;
+use snip_tux::config::{CaptureMode as ConfigCaptureMode, Config};
 
 const UNSUPPORTED_EXIT_CODE: u8 = 3;
 
@@ -65,13 +68,7 @@ struct Cli {
 }
 
 fn default_config_path() -> PathBuf {
-    let base = std::env::var_os("XDG_CONFIG_HOME")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
-        .unwrap_or_else(|| PathBuf::from(".config"));
-
-    base.join("snip-tux").join("config.toml")
+    snip_tux::config::default_path()
 }
 
 fn env_or_unknown(key: &str) -> String {
@@ -99,7 +96,7 @@ fn is_gnome_wayland() -> bool {
     desktop.to_ascii_lowercase().contains("gnome")
 }
 
-fn doctor(config: &Path) -> ExitCode {
+fn doctor(config_path: &Path) -> ExitCode {
     println!("snip-tux {}", env!("CARGO_PKG_VERSION"));
     println!("session: {}", env_or_unknown("XDG_SESSION_TYPE"));
     println!("desktop: {}", env_or_unknown("XDG_CURRENT_DESKTOP"));
@@ -119,13 +116,36 @@ fn doctor(config: &Path) -> ExitCode {
             "absent"
         }
     );
-    println!("config: {}", config.display());
     println!(
         "features: x11={} wayland={} portal={}",
         cfg!(feature = "x11"),
         cfg!(feature = "wayland"),
         cfg!(feature = "portal")
     );
+
+    match Config::load(config_path) {
+        Ok(config) => {
+            println!(
+                "config: {} (ok, version {})",
+                config_path.display(),
+                config.version
+            );
+            println!(
+                "capture: mode={:?} delay={}s scope={:?}",
+                config.capture.mode, config.capture.delay, config.capture.fullscreen_scope
+            );
+            println!(
+                "save: {} ({:?}, quality {})",
+                config.save.directory_path().display(),
+                config.save.format,
+                config.save.jpeg_quality
+            );
+        }
+        Err(error) => {
+            println!("config: {} (error)", config_path.display());
+            eprintln!("{error:#}");
+        }
+    }
 
     if is_gnome_wayland() {
         eprintln!(
@@ -138,12 +158,23 @@ fn doctor(config: &Path) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+fn init_tracing() {
+    // `RUST_LOG` wins; the default keeps the application quiet in a terminal.
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("warn"));
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(std::io::stderr)
+        .try_init();
+}
+
 fn main() -> ExitCode {
+    init_tracing();
     let cli = Cli::parse();
-    let config = cli.config.clone().unwrap_or_else(default_config_path);
+    let config_path = cli.config.clone().unwrap_or_else(default_config_path);
 
     if cli.doctor {
-        return doctor(&config);
+        return doctor(&config_path);
     }
 
     if is_gnome_wayland() {
@@ -167,16 +198,20 @@ fn main() -> ExitCode {
         }
     });
 
-    // Phase 1 replaces this with the GTK application dispatch.
-    println!(
-        "snip-tux {}: mode={:?}, delay={}s, editor={}, exit_after={}, config={}",
-        env!("CARGO_PKG_VERSION"),
-        mode,
-        cli.delay,
-        !cli.no_editor,
-        cli.exit_after,
-        config.display()
-    );
+    let mode = mode.map(|mode| match mode {
+        CaptureMode::Rectangle => ConfigCaptureMode::Rectangle,
+        CaptureMode::Window => ConfigCaptureMode::Window,
+        CaptureMode::Fullscreen => ConfigCaptureMode::Fullscreen,
+        CaptureMode::Freeform => ConfigCaptureMode::Freeform,
+    });
 
-    ExitCode::SUCCESS
+    let startup = app::Startup {
+        mode,
+        delay: Duration::from_secs(cli.delay),
+        open_editor: !cli.no_editor,
+        exit_after: cli.exit_after,
+        config_path,
+    };
+
+    ExitCode::from(app::run(startup).get())
 }

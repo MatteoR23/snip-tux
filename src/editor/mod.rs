@@ -1,3 +1,10 @@
 //! Screenshot editor: document model, tools, export, and OCR.
 
-pub mod tools;
+pub mod annotations;
+pub mod document;
+pub mod export;
+pub mod render;
+pub mod view;
+pub mod window;
+
+pub use document::Document;
