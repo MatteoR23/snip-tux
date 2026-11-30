@@ -16,14 +16,15 @@ use libadwaita::prelude::*;
 use super::Document;
 use super::view::Preview;
 use crate::config::{Config, Tool, Zoom};
+use crate::ui;
 
 /// Tools in the strip, in interaction order.
-const TOOLS: &[(Tool, &str)] = &[
-    (Tool::Pen, "Pen"),
-    (Tool::Highlighter, "Highlight"),
-    (Tool::Eraser, "Erase"),
-    (Tool::Ruler, "Line"),
-    (Tool::Crop, "Crop"),
+const TOOLS: &[(Tool, ui::icons::Icon, &str)] = &[
+    (Tool::Pen, ui::icons::Icon::Pen, "Pen"),
+    (Tool::Highlighter, ui::icons::Icon::Highlighter, "Highlight"),
+    (Tool::Eraser, ui::icons::Icon::Eraser, "Erase"),
+    (Tool::Ruler, ui::icons::Icon::Ruler, "Line"),
+    (Tool::Crop, ui::icons::Icon::Crop, "Crop"),
 ];
 
 /// Build and show the editor for `document`.
@@ -49,15 +50,17 @@ pub fn open(
     );
     header.set_title_widget(Some(&title));
 
-    let undo = gtk4::Button::with_label("Undo");
-    undo.set_tooltip_text(Some("Undo the last stroke (Ctrl+Z)"));
-    let redo = gtk4::Button::with_label("Redo");
-    redo.set_tooltip_text(Some("Redo (Ctrl+Shift+Z)"));
-    let zoom = gtk4::Button::with_label(zoom_label(preview.zoom()));
-    zoom.set_tooltip_text(Some("Toggle fit / 100%"));
-    let copy = gtk4::Button::with_label("Copy");
-    copy.set_tooltip_text(Some("Copy the image to the clipboard"));
-    let save = gtk4::Button::with_label("Save");
+    let undo = ui::icon_button(ui::icons::Icon::Undo, "Undo the last stroke (Ctrl+Z)");
+    let redo = ui::icon_button(ui::icons::Icon::Redo, "Redo (Ctrl+Shift+Z)");
+    let zoom = ui::icon_button(ui::icons::Icon::Zoom, "Toggle fit / 100%");
+    let zoom_label_widget = gtk4::Label::new(Some(zoom_label(preview.zoom())));
+    let zoom_content = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+    zoom_content.set_valign(gtk4::Align::Center);
+    zoom_content.append(&ui::icons::widget(ui::icons::Icon::Zoom));
+    zoom_content.append(&zoom_label_widget);
+    zoom.set_child(Some(&zoom_content));
+    let copy = ui::icon_button(ui::icons::Icon::Copy, "Copy the image to the clipboard");
+    let save = ui::button(ui::icons::Icon::Save, "Save");
     save.add_css_class("suggested-action");
     save.set_tooltip_text(Some("Save to the configured directory"));
 
@@ -76,11 +79,10 @@ pub fn open(
     tools.set_size_request(104, -1);
 
     let mut first: Option<gtk4::ToggleButton> = None;
-    for (tool, label) in TOOLS {
-        let button = gtk4::ToggleButton::with_label(label);
+    for (tool, icon, label) in TOOLS {
+        let button = ui::icon_toggle(*icon, label);
         button.add_css_class("flat");
         button.set_halign(gtk4::Align::Fill);
-        button.set_tooltip_text(Some(label));
         button.set_active(*tool == config.editor.default_tool);
 
         match &first {
@@ -103,7 +105,7 @@ pub fn open(
 
     // --- overflow menu ------------------------------------------------
     let more = gtk4::MenuButton::new();
-    more.set_label("More");
+    more.set_child(Some(&ui::content(ui::icons::Icon::Menu, Some("More"))));
     more.set_tooltip_text(Some("More actions"));
     more.set_halign(gtk4::Align::Fill);
     more.set_margin_top(10);
@@ -163,9 +165,9 @@ pub fn open(
     }
     {
         let preview = preview.clone();
-        zoom.connect_clicked(move |button| {
+        zoom.connect_clicked(move |_| {
             preview.toggle_zoom();
-            button.set_label(zoom_label(preview.zoom()));
+            zoom_label_widget.set_text(zoom_label(preview.zoom()));
         });
     }
     {

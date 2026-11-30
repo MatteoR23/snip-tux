@@ -1,8 +1,10 @@
 //! Selection overlay.
 //!
 //! X11 uses one canvas covering the virtual desktop. Wayland uses one
-//! layer-shell surface per output. The selection state machine and rendering
-//! are shared; only the host window differs.
+//! fullscreen window over the frozen capture. The selection state machine and
+//! rendering are shared; only the host window differs.
+
+use crate::display::{Output, Rect};
 
 pub mod mask;
 pub mod state;
@@ -11,3 +13,79 @@ pub mod state;
 pub mod x11;
 
 pub use state::{Phase, Selection, SelectionMode};
+
+/// The output the floating mode bar belongs to.
+///
+/// With two monitors side by side, the centre of the virtual desktop is the
+/// bezel between them: a bar centred on the whole canvas ends up split across
+/// the seam. Anchor it to the output under the pointer instead, which is where
+/// the user is looking when the capture starts; fall back to the primary
+/// output, then to the whole desktop.
+pub fn anchor_output(outputs: &[Output], pointer: Option<(i32, i32)>, bounds: Rect) -> Rect {
+    if let Some(point) = pointer {
+        if let Some(output) = outputs.iter().find(|output| output.logical.contains(point)) {
+            return output.logical;
+        }
+    }
+
+    outputs
+        .iter()
+        .find(|output| output.primary)
+        .map(|output| output.logical)
+        .unwrap_or(bounds)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::display::Transform;
+
+    fn output(name: &str, x: i32, primary: bool) -> Output {
+        Output {
+            name: name.to_owned(),
+            logical: Rect::new(x, 0, 1920, 1080),
+            scale: 1.0,
+            transform: Transform::Normal,
+            primary,
+        }
+    }
+
+    #[test]
+    fn the_bar_follows_the_pointer_across_monitors() {
+        let outputs = vec![output("left", 0, true), output("right", 1920, false)];
+
+        assert_eq!(
+            anchor_output(&outputs, Some((300, 400)), Rect::new(0, 0, 3840, 1080)),
+            Rect::new(0, 0, 1920, 1080)
+        );
+        assert_eq!(
+            anchor_output(&outputs, Some((2500, 400)), Rect::new(0, 0, 3840, 1080)),
+            Rect::new(1920, 0, 1920, 1080)
+        );
+    }
+
+    #[test]
+    fn without_a_pointer_the_primary_output_wins() {
+        let outputs = vec![output("left", 0, false), output("right", 1920, true)];
+        assert_eq!(
+            anchor_output(&outputs, None, Rect::new(0, 0, 3840, 1080)),
+            Rect::new(1920, 0, 1920, 1080)
+        );
+    }
+
+    #[test]
+    fn a_pointer_outside_the_layout_falls_back_to_the_primary() {
+        let outputs = vec![output("left", 0, true), output("right", 1920, false)];
+        assert_eq!(
+            anchor_output(&outputs, Some((-50, -50)), Rect::new(0, 0, 3840, 1080)),
+            Rect::new(0, 0, 1920, 1080)
+        );
+    }
+
+    #[test]
+    fn with_no_outputs_the_whole_desktop_is_the_anchor() {
+        let bounds = Rect::new(0, 0, 3840, 1080);
+        assert_eq!(anchor_output(&[], Some((10, 10)), bounds), bounds);
+        assert_eq!(anchor_output(&[], None, bounds), bounds);
+    }
+}

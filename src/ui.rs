@@ -2,9 +2,13 @@
 //!
 //! Two things every window needs: the application stylesheet (the overlay's
 //! floating bar and size label are custom widgets, and Adwaita has no class for
-//! them), and icons that degrade gracefully. A stock icon theme is not
-//! guaranteed to carry every symbolic name, so callers ask for a list of
-//! candidates and get a text button when none of them exists.
+//! them) and the icon set. The icons are drawn with cairo in [`icons`] rather
+//! than loaded from the icon theme, because stock symbolic names are missing on
+//! some desktops and render as broken glyphs when the SVG loader is absent.
+
+use gtk4::prelude::*;
+
+pub mod icons;
 
 /// Size label and hint pill drawn over the frozen screenshot.
 pub const OVERLAY_LABEL_CLASS: &str = "snip-overlay-label";
@@ -84,6 +88,57 @@ pub fn install_styles() {
             &provider,
             gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
         );
+    }
+}
+
+/// A button child with an icon and an optional label.
+pub fn content(icon: icons::Icon, label: Option<&str>) -> gtk4::Box {
+    let content = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+    content.set_valign(gtk4::Align::Center);
+
+    content.append(&icons::widget(icon));
+
+    if let Some(label) = label {
+        let text = gtk4::Label::new(Some(label));
+        text.set_valign(gtk4::Align::Center);
+        content.append(&text);
+    }
+
+    content
+}
+
+/// Icon plus label, with the label as tooltip.
+pub fn button(icon: icons::Icon, label: &str) -> gtk4::Button {
+    let button = gtk4::Button::new();
+    button.set_child(Some(&content(icon, Some(label))));
+    button.set_tooltip_text(Some(label));
+    button
+}
+
+/// Icon only; the tooltip carries the name.
+pub fn icon_button(icon: icons::Icon, tooltip: &str) -> gtk4::Button {
+    let button = gtk4::Button::new();
+    button.set_child(Some(&content(icon, None)));
+    button.set_tooltip_text(Some(tooltip));
+    button
+}
+
+/// Icon plus label toggle, used by the tool strip and the mode bar.
+pub fn icon_toggle(icon: icons::Icon, label: &str) -> gtk4::ToggleButton {
+    let button = gtk4::ToggleButton::new();
+    button.set_child(Some(&content(icon, Some(label))));
+    button.set_tooltip_text(Some(label));
+    button
+}
+
+/// Icon for each capture mode.
+pub fn mode_icon(mode: crate::overlay::SelectionMode) -> icons::Icon {
+    use crate::overlay::SelectionMode;
+    match mode {
+        SelectionMode::Rectangle => icons::Icon::Rectangle,
+        SelectionMode::Window => icons::Icon::Window,
+        SelectionMode::Fullscreen => icons::Icon::Fullscreen,
+        SelectionMode::Freeform => icons::Icon::Freeform,
     }
 }
 

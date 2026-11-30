@@ -66,6 +66,30 @@ pub fn select(
     let picture = gtk4::Picture::for_paintable(&texture);
     picture.set_content_fit(gtk4::ContentFit::Fill);
 
+    // One connection for both the pointer query and the placement below.
+    let x11 = match x11rb::connect(None) {
+        Ok((connection, screen)) => {
+            let root = connection.setup().roots[screen].root;
+            let pointer = connection
+                .query_pointer(root)
+                .ok()
+                .and_then(|cookie| cookie.reply().ok())
+                .map(|reply| (i32::from(reply.root_x), i32::from(reply.root_y)));
+
+            Some((Rc::new(connection), pointer))
+        }
+        Err(error) => {
+            tracing::warn!("no X connection for placement: {error}");
+            None
+        }
+    };
+
+    let anchor = super::anchor_output(
+        &outputs,
+        x11.as_ref().and_then(|(_, pointer)| *pointer),
+        bounds,
+    );
+
     let mode = Rc::new(Cell::new(initial));
     let state = Rc::new(RefCell::new(Selection::new(initial)));
     let hover: Rc<RefCell<Option<WindowInfo>>> = Rc::new(RefCell::new(None));
@@ -191,11 +215,17 @@ pub fn select(
         let state = Rc::clone(&state);
         let hover = Rc::clone(&hover);
         let mode = Rc::clone(&mode);
+        let candidates = Rc::clone(&candidates);
         move || {
             let mode_now = mode.get();
             let state = state.borrow();
 
             match mode_now {
+                SelectionMode::Window if candidates.is_empty() => {
+                    label.set_text("No capturable windows\nthis desktop does not expose EWMH");
+                    label.set_margin_start(14);
+                    label.set_margin_top(14);
+                }
                 SelectionMode::Window => match hover.borrow().as_ref() {
                     Some(window) => {
                         let title = if window.title.is_empty() {
@@ -273,7 +303,6 @@ pub fn select(
     // --- mode bar ----------------------------------------------------
     let bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 2);
     bar.add_css_class(ui::MODE_BAR_CLASS);
-    bar.set_halign(gtk4::Align::Center);
     bar.set_valign(gtk4::Align::Start);
     bar.set_margin_top(14);
 
@@ -284,8 +313,7 @@ pub fn select(
         SelectionMode::Fullscreen,
         SelectionMode::Freeform,
     ] {
-        let button = gtk4::ToggleButton::with_label(ui::mode_label(candidate));
-        button.set_tooltip_text(Some(ui::mode_label(candidate)));
+        let button = ui::icon_toggle(ui::mode_icon(candidate), ui::mode_label(candidate));
         button.set_active(candidate == initial);
 
         match &first {
@@ -326,8 +354,7 @@ pub fn select(
 
     bar.append(&gtk4::Separator::new(gtk4::Orientation::Vertical));
 
-    let cancel = gtk4::Button::with_label("Cancel");
-    cancel.set_tooltip_text(Some("Cancel the capture (Esc)"));
+    let cancel = ui::icon_button(crate::ui::icons::Icon::Close, "Cancel (Esc)");
     cancel.connect_clicked({
         let state = Rc::clone(&state);
         let finish = finish.clone();
@@ -337,6 +364,19 @@ pub fn select(
         }
     });
     bar.append(&cancel);
+
+    // Centre the bar on the anchored output, not on the whole canvas: on two
+    // side-by-side monitors the canvas centre is the bezel.
+    let (_, natural, _, _) = bar.measure(gtk4::Orientation::Horizontal, -1);
+    if natural > 0 {
+        let anchor_left = anchor.x - bounds.x;
+        let centred = anchor_left + (anchor.width as i32 - natural) / 2;
+        bar.set_halign(gtk4::Align::Start);
+        bar.set_margin_start(centred.max(anchor_left + 8).max(8));
+    } else {
+        // Not measurable yet: centring is still correct on a single output.
+        bar.set_halign(gtk4::Align::Center);
+    }
 
     overlay.add_overlay(&bar);
 
@@ -507,13 +547,7 @@ pub fn select(
     });
 
     // --- X11 placement ------------------------------------------------
-    let connection = match x11rb::connect(None) {
-        Ok((connection, _)) => Some(Rc::new(connection)),
-        Err(error) => {
-            tracing::warn!("no second X connection for canvas placement: {error}");
-            None
-        }
-    };
+    let connection = x11.as_ref().map(|(connection, _)| Rc::clone(connection));
 
     let width = bounds.width as i32;
     let height = bounds.height as i32;

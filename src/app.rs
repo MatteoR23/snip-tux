@@ -112,6 +112,34 @@ fn begin_capture(
     });
 }
 
+/// Windows that can be captured right now.
+///
+/// Failures are not fatal: without EWMH the list is empty, rectangle capture
+/// still works, and the overlay says that window mode has nothing to offer.
+fn capturable_windows() -> Vec<windows::WindowInfo> {
+    use windows::WindowProvider as _;
+
+    let provider = match windows::x11::X11Windows::connect() {
+        Ok(provider) => provider,
+        Err(error) => {
+            tracing::warn!("cannot read windows: {error:#}");
+            return Vec::new();
+        }
+    };
+
+    match provider.windows() {
+        Ok(mut list) => {
+            // Never offer our own editor as a capture target.
+            list.retain(|window| !windows::x11::is_own_class(&window.class));
+            list
+        }
+        Err(error) => {
+            tracing::warn!("cannot read windows: {error:#}");
+            Vec::new()
+        }
+    }
+}
+
 /// Capture and compose, without touching GTK application state.
 fn capture(mode: CaptureMode, config: &Config) -> Result<Option<Document>> {
     let mut source = capture::x11::X11Source::connect()?;
@@ -139,24 +167,16 @@ fn capture(mode: CaptureMode, config: &Config) -> Result<Option<Document>> {
         CaptureMode::Window | CaptureMode::Rectangle | CaptureMode::Freeform => {
             let frames = source.capture_all()?;
 
-            // The window list is read after the capture and before the overlay:
-            // the overlay is override-redirect and never appears in either.
-            let candidates = if mode == CaptureMode::Window {
-                use windows::WindowProvider as _;
-                let provider = windows::x11::X11Windows::connect()?;
-                let mut list = provider.windows()?;
-                // Never offer our own editor as a capture target.
-                list.retain(|window| !windows::x11::is_own_class(&window.class));
-                if list.is_empty() {
-                    anyhow::bail!(
-                        "window mode found no capturable windows: the window manager \
-                         must support EWMH (_NET_CLIENT_LIST)"
-                    );
-                }
-                list
-            } else {
-                Vec::new()
-            };
+            // Always read the window list, not just when the capture starts in
+            // window mode: the floating bar can switch to it afterwards, and an
+            // empty list would make that switch silently useless.
+            let candidates = capturable_windows();
+            if mode == CaptureMode::Window && candidates.is_empty() {
+                anyhow::bail!(
+                    "window mode found no capturable windows: the window manager \
+                     must support EWMH (_NET_CLIENT_LIST)"
+                );
+            }
 
             let confirmed = match overlay_x11::select(selection_mode(mode), &frames, &candidates)? {
                 overlay_x11::Outcome::Cancelled => return Ok(None),
