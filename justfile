@@ -28,6 +28,10 @@ deb:
 tarball:
 	./docker/run.sh tarball
 
+# GNOME X11 session in a disposable container (support plan, G1)
+gnome-x11:
+	./docker/gnome/run.sh
+
 # validate the Arch PKGBUILD
 pkgbuild:
 	./docker/run.sh pkgbuild

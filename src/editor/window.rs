@@ -16,7 +16,6 @@ use libadwaita::prelude::*;
 use super::Document;
 use super::view::Preview;
 use crate::config::{Config, Tool, Zoom};
-use crate::ui;
 
 /// Tools in the strip, in interaction order.
 const TOOLS: &[(Tool, &str)] = &[
@@ -50,11 +49,14 @@ pub fn open(
     );
     header.set_title_widget(Some(&title));
 
-    let undo = ui::icon_button(&["edit-undo-symbolic"], "Undo (Ctrl+Z)");
-    let redo = ui::icon_button(&["edit-redo-symbolic"], "Redo (Ctrl+Shift+Z)");
+    let undo = gtk4::Button::with_label("Undo");
+    undo.set_tooltip_text(Some("Undo the last stroke (Ctrl+Z)"));
+    let redo = gtk4::Button::with_label("Redo");
+    redo.set_tooltip_text(Some("Redo (Ctrl+Shift+Z)"));
     let zoom = gtk4::Button::with_label(zoom_label(preview.zoom()));
     zoom.set_tooltip_text(Some("Toggle fit / 100%"));
-    let copy = ui::icon_button(&["edit-copy-symbolic"], "Copy to the clipboard");
+    let copy = gtk4::Button::with_label("Copy");
+    copy.set_tooltip_text(Some("Copy the image to the clipboard"));
     let save = gtk4::Button::with_label("Save");
     save.add_css_class("suggested-action");
     save.set_tooltip_text(Some("Save to the configured directory"));
@@ -100,18 +102,8 @@ pub fn open(
     }
 
     // --- overflow menu ------------------------------------------------
-    let more = match ui::icon(&["open-menu-symbolic"]) {
-        Some(name) => {
-            let button = gtk4::MenuButton::new();
-            button.set_icon_name(&name);
-            button
-        }
-        None => {
-            let button = gtk4::MenuButton::new();
-            button.set_label("More");
-            button
-        }
-    };
+    let more = gtk4::MenuButton::new();
+    more.set_label("More");
     more.set_tooltip_text(Some("More actions"));
     more.set_halign(gtk4::Align::Fill);
     more.set_margin_top(10);

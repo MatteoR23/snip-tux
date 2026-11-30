@@ -326,7 +326,8 @@ pub fn select(
 
     bar.append(&gtk4::Separator::new(gtk4::Orientation::Vertical));
 
-    let cancel = ui::icon_button(&["window-close-symbolic"], "Cancel");
+    let cancel = gtk4::Button::with_label("Cancel");
+    cancel.set_tooltip_text(Some("Cancel the capture (Esc)"));
     cancel.connect_clicked({
         let state = Rc::clone(&state);
         let finish = finish.clone();

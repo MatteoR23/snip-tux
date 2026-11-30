@@ -6,8 +6,6 @@
 //! guaranteed to carry every symbolic name, so callers ask for a list of
 //! candidates and get a text button when none of them exists.
 
-use gtk4::prelude::*;
-
 /// Size label and hint pill drawn over the frozen screenshot.
 pub const OVERLAY_LABEL_CLASS: &str = "snip-overlay-label";
 
@@ -87,39 +85,6 @@ pub fn install_styles() {
             gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
         );
     }
-}
-
-/// Whether the current icon theme carries `name`.
-pub fn has_icon(name: &str) -> bool {
-    gdk4::Display::default()
-        .map(|display| gtk4::IconTheme::for_display(&display).has_icon(name))
-        .unwrap_or(false)
-}
-
-/// First available icon among `candidates`.
-pub fn icon(candidates: &[&str]) -> Option<String> {
-    candidates
-        .iter()
-        .find(|name| has_icon(name))
-        .map(|name| (*name).to_owned())
-}
-
-/// A button with an icon when the theme has one, and a label otherwise.
-///
-/// The tooltip is always set: with an icon it is the only visible label, and
-/// with text it costs nothing.
-pub fn icon_button(candidates: &[&str], label: &str) -> gtk4::Button {
-    let button = match icon(candidates) {
-        Some(name) => {
-            let button = gtk4::Button::from_icon_name(&name);
-            button.set_accessible_role(gtk4::AccessibleRole::Button);
-            button
-        }
-        None => gtk4::Button::with_label(label),
-    };
-
-    button.set_tooltip_text(Some(label));
-    button
 }
 
 /// Label for each capture mode.
