@@ -4,6 +4,7 @@
 #
 # Targets:
 #   test          fmt + clippy + tests + asset validation  (default)
+#   test-x11      headless Xvfb capture check
 #   build         release build
 #   deb           release build + .deb into dist/
 #   tarball       release build + tarball into dist/
@@ -91,6 +92,66 @@ cmd_test() {
     cargo test --locked --all-features
 
     cmd_check_assets
+    cmd_test_x11
+}
+
+# Headless capture check: a known window colour on Xvfb must come back
+# unchanged, and the root behind it must stay black.
+cmd_test_x11() {
+    log "building the X11 examples"
+    cargo build --locked --examples
+
+    local display=":99"
+    local out
+    out="$(mktemp -d)"
+
+    log "starting Xvfb on ${display}"
+    Xvfb "${display}" -screen 0 1280x720x24 +extension RANDR >/dev/null 2>&1 &
+    local xvfb_pid=$!
+    trap 'kill '"${xvfb_pid}"' 2>/dev/null || true; rm -rf '"${out}" EXIT
+
+    # xsetroot doubles as the readiness probe: it fails until the server accepts
+    # connections.
+    local ready=0
+    for _ in $(seq 1 50); do
+        if DISPLAY="${display}" xsetroot -solid '#000000' 2>/dev/null; then
+            ready=1
+            break
+        fi
+        sleep 0.1
+    done
+    (( ready == 1 )) || fail "Xvfb did not become ready on ${display}"
+
+    local capture="${CARGO_TARGET_DIR:-target}/debug/examples/x11_capture"
+    local test_window="${CARGO_TARGET_DIR:-target}/debug/examples/x11_test_window"
+
+    log "mapping the test window"
+    DISPLAY="${display}" "${test_window}" '#00ff00' >"${out}/window.log" 2>&1 &
+    local window_pid=$!
+    trap 'kill '"${xvfb_pid}"' '"${window_pid}"' 2>/dev/null || true; rm -rf '"${out}" EXIT
+
+    ready=0
+    for _ in $(seq 1 50); do
+        if grep -q '^ready:' "${out}/window.log" 2>/dev/null; then
+            ready=1
+            break
+        fi
+        sleep 0.1
+    done
+    if (( ready != 1 )); then
+        cat "${out}/window.log" >&2
+        fail "the test window did not map on ${display}"
+    fi
+
+    local inside outside
+    inside="$(DISPLAY="${display}" "${capture}" "${out}" --probe=300,250 | sed -n 's/^probe: //p')"
+    outside="$(DISPLAY="${display}" "${capture}" "${out}" --probe=10,10 | sed -n 's/^probe: //p')"
+
+    log "window pixel ${inside:-<none>}, root pixel ${outside:-<none>}"
+    [[ "${inside}" == "#00ff00" ]] \
+        || fail "expected #00ff00 inside the test window, captured ${inside:-<none>}"
+    [[ "${outside}" == "#000000" ]] \
+        || fail "expected #000000 outside the test window, captured ${outside:-<none>}"
 }
 
 cmd_build() {
@@ -173,6 +234,7 @@ case "${TARGET}" in
     tarball) cmd_tarball ;;
     pkgbuild) cmd_pkgbuild ;;
     check-assets) cmd_check_assets ;;
+    test-x11) cmd_test_x11 ;;
     gui) cmd_gui "$@" ;;
     doctor) cmd_doctor ;;
     shell) cmd_shell "$@" ;;

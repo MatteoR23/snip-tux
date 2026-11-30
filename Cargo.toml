@@ -73,7 +73,7 @@ optional = true
 
 [dependencies.x11rb]
 version = "0.14"
-features = ["allow-unsafe-code", "randr", "shm"]
+features = ["allow-unsafe-code", "randr", "shm", "image"]
 optional = true
 
 [profile.release]

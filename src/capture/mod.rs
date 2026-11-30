@@ -8,6 +8,9 @@ use anyhow::Result;
 
 use crate::display::Output;
 
+#[cfg(feature = "x11")]
+pub mod x11;
+
 /// A captured output frame in RGBA8.
 #[derive(Debug, Clone)]
 pub struct Frame {
