@@ -321,6 +321,22 @@ mod tests {
     }
 
     #[test]
+    fn clearing_removes_every_stroke_and_the_redo_stack() {
+        let mut annotations = Annotations::new();
+        annotations.begin(StrokeKind::Pen, red(), 3, (0.0, 0.0));
+        annotations.extend((10.0, 0.0));
+        annotations.finish();
+        annotations.undo();
+
+        annotations.clear();
+
+        assert!(annotations.items().is_empty());
+        assert!(!annotations.can_undo());
+        assert!(!annotations.can_redo());
+        assert!(annotations.in_progress().is_none());
+    }
+
+    #[test]
     fn the_eraser_finds_the_topmost_stroke_near_the_pointer() {
         let mut annotations = Annotations::new();
         annotations.begin(StrokeKind::Pen, red(), 4, (0.0, 0.0));

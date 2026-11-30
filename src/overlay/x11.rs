@@ -6,10 +6,12 @@
 //! `present()` clamps a window to the workarea of one monitor (measured on
 //! XFCE in Phase 0, see `docs/architecture.md`).
 //!
-//! The interaction lives in [`super::state`]; this module is the host: it maps
-//! pointer and key events onto the state machine and draws it.
+//! The interaction mirrors the Windows 11 Snipping Tool: the capture starts
+//! immediately and a floating bar over the desktop switches between rectangle,
+//! window, fullscreen and freeform without reopening anything. The state
+//! machine lives in [`super::state`]; this module is the host.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -23,6 +25,7 @@ use x11rb::protocol::xproto::{
 use super::state::{Confirmed, Selection, SelectionMode};
 use crate::capture::{Frame, compose_canvas};
 use crate::display::{Rect, virtual_bounds};
+use crate::ui;
 use crate::windows::WindowInfo;
 
 /// What the user did.
@@ -32,13 +35,20 @@ pub enum Outcome {
     Cancelled,
 }
 
+/// Accent used for the selection border, the same blue as Snipping Tool.
+const ACCENT: (f64, f64, f64) = (0.0, 0.471, 0.831);
+
 /// Show the canvas and block until the user selects or cancels.
 ///
 /// This runs a nested main loop on purpose: capture is a short interaction that
 /// must finish before the editor exists, and returning an outcome keeps the
 /// calling code linear. The loop uses the same `glib` context as the
 /// application.
-pub fn select(mode: SelectionMode, frames: &[Frame], candidates: &[WindowInfo]) -> Result<Outcome> {
+pub fn select(
+    initial: SelectionMode,
+    frames: &[Frame],
+    candidates: &[WindowInfo],
+) -> Result<Outcome> {
     let outputs: Vec<_> = frames.iter().map(|frame| frame.output.clone()).collect();
     let bounds = virtual_bounds(&outputs).context("nothing to capture: no outputs")?;
 
@@ -56,24 +66,22 @@ pub fn select(mode: SelectionMode, frames: &[Frame], candidates: &[WindowInfo]) 
     let picture = gtk4::Picture::for_paintable(&texture);
     picture.set_content_fit(gtk4::ContentFit::Fill);
 
-    // The state is in desktop logical coordinates: the canvas origin is added
-    // when an outcome is produced.
-    let state = Rc::new(RefCell::new(Selection::new(mode)));
+    let mode = Rc::new(Cell::new(initial));
+    let state = Rc::new(RefCell::new(Selection::new(initial)));
+    let hover: Rc<RefCell<Option<WindowInfo>>> = Rc::new(RefCell::new(None));
+    let candidates: Rc<Vec<WindowInfo>> = Rc::new(candidates.to_vec());
 
     let area = gtk4::DrawingArea::new();
     area.set_hexpand(true);
     area.set_vexpand(true);
+    area.set_cursor_from_name(Some("crosshair"));
 
-    let label = gtk4::Label::new(Some("drag to select, Esc to cancel"));
-    label.add_css_class("overlay-size");
+    let label = gtk4::Label::new(None);
+    label.add_css_class(ui::OVERLAY_LABEL_CLASS);
     label.set_halign(gtk4::Align::Start);
     label.set_valign(gtk4::Align::Start);
-    label.set_margin_start(12);
-    label.set_margin_top(12);
-
-    // Window mode has no drag: the window under the pointer is highlighted and
-    // a click confirms it.
-    let hover: Rc<RefCell<Option<WindowInfo>>> = Rc::new(RefCell::new(None));
+    label.set_margin_start(14);
+    label.set_margin_top(14);
 
     let overlay = gtk4::Overlay::new();
     overlay.set_child(Some(&picture));
@@ -88,15 +96,28 @@ pub fn select(mode: SelectionMode, frames: &[Frame], candidates: &[WindowInfo]) 
         .build();
 
     // --- drawing -----------------------------------------------------
-    let candidates: Rc<Vec<WindowInfo>> = Rc::new(candidates.to_vec());
-
     area.set_draw_func({
         let state = Rc::clone(&state);
         let hover = Rc::clone(&hover);
+        let mode = Rc::clone(&mode);
         move |_, cr, width, height| {
             let state = state.borrow();
+            let mode = mode.get();
             let (canvas_width, canvas_height) = (f64::from(width), f64::from(height));
+
             let hovered = hover.borrow().clone();
+            let highlight = match mode {
+                SelectionMode::Window => hovered.as_ref().map(|window| {
+                    Rect::new(
+                        window.rect.x - bounds.x,
+                        window.rect.y - bounds.y,
+                        window.rect.width,
+                        window.rect.height,
+                    )
+                }),
+                SelectionMode::Fullscreen => Some(Rect::new(0, 0, width as u32, height as u32)),
+                _ => state.rect(),
+            };
 
             // Even-odd: the canvas plus the selection means "everything except
             // the selection" in one path, and it works for rectangles and
@@ -104,24 +125,11 @@ pub fn select(mode: SelectionMode, frames: &[Frame], candidates: &[WindowInfo]) 
             cr.set_fill_rule(gtk4::cairo::FillRule::EvenOdd);
             cr.rectangle(0.0, 0.0, canvas_width, canvas_height);
 
-            let highlight = if state.mode() == SelectionMode::Window {
-                hovered.as_ref().map(|window| {
-                    Rect::new(
-                        window.rect.x - bounds.x,
-                        window.rect.y - bounds.y,
-                        window.rect.width,
-                        window.rect.height,
-                    )
-                })
-            } else {
-                None
-            };
-
-            if let Some(rect) = highlight.or_else(|| state.rect()) {
+            if let Some(rect) = highlight {
                 let (x, y) = (f64::from(rect.x), f64::from(rect.y));
                 let (w, h) = (f64::from(rect.width), f64::from(rect.height));
 
-                if state.mode() == SelectionMode::Freeform {
+                if mode == SelectionMode::Freeform {
                     for (index, (px, py)) in state.path().iter().enumerate() {
                         let (px, py) = (f64::from(*px), f64::from(*py));
                         if index == 0 {
@@ -136,20 +144,43 @@ pub fn select(mode: SelectionMode, frames: &[Frame], candidates: &[WindowInfo]) 
                 }
             }
 
-            cr.set_source_rgba(0.0, 0.0, 0.0, 0.45);
+            cr.set_source_rgba(0.0, 0.0, 0.0, 0.42);
             let _ = cr.fill();
 
-            // Outline so the selection stays visible on dark captures.
-            if let Some(rect) = highlight.or_else(|| state.rect()) {
-                cr.set_source_rgba(1.0, 1.0, 1.0, 0.95);
-                cr.set_line_width(1.0);
+            // Accent outline so the selected pixels read as "active".
+            if let Some(rect) = highlight {
+                let (r, g, b) = ACCENT;
+                cr.set_source_rgba(r, g, b, 1.0);
+                cr.set_line_width(1.5);
                 cr.rectangle(
-                    f64::from(rect.x) + 0.5,
-                    f64::from(rect.y) + 0.5,
-                    f64::from(rect.width) - 1.0,
-                    f64::from(rect.height) - 1.0,
+                    f64::from(rect.x) + 0.75,
+                    f64::from(rect.y) + 0.75,
+                    f64::from(rect.width) - 1.5,
+                    f64::from(rect.height) - 1.5,
                 );
                 let _ = cr.stroke();
+
+                // Handles on the corners, like a crop box.
+                cr.set_source_rgba(1.0, 1.0, 1.0, 0.95);
+                cr.set_line_width(1.0);
+                for (hx, hy) in [
+                    (f64::from(rect.x), f64::from(rect.y)),
+                    (
+                        f64::from(rect.x + rect.width as i32) - 5.0,
+                        f64::from(rect.y),
+                    ),
+                    (
+                        f64::from(rect.x),
+                        f64::from(rect.y + rect.height as i32) - 5.0,
+                    ),
+                    (
+                        f64::from(rect.x + rect.width as i32) - 5.0,
+                        f64::from(rect.y + rect.height as i32) - 5.0,
+                    ),
+                ] {
+                    cr.rectangle(hx, hy, 5.0, 5.0);
+                }
+                let _ = cr.fill();
             }
         }
     });
@@ -159,53 +190,64 @@ pub fn select(mode: SelectionMode, frames: &[Frame], candidates: &[WindowInfo]) 
         let label = label.clone();
         let state = Rc::clone(&state);
         let hover = Rc::clone(&hover);
+        let mode = Rc::clone(&mode);
         move || {
+            let mode_now = mode.get();
             let state = state.borrow();
-            if state.mode() == SelectionMode::Window {
-                match hover.borrow().as_ref() {
+
+            match mode_now {
+                SelectionMode::Window => match hover.borrow().as_ref() {
                     Some(window) => {
-                        let rect = Rect::new(
-                            window.rect.x - bounds.x,
-                            window.rect.y - bounds.y,
-                            window.rect.width,
-                            window.rect.height,
-                        );
+                        let title = if window.title.is_empty() {
+                            window.class.clone()
+                        } else {
+                            window.title.clone()
+                        };
                         label.set_text(&format!(
-                            "{} x {}\n{}",
-                            window.rect.width,
-                            window.rect.height,
-                            if window.title.is_empty() {
-                                &window.class
-                            } else {
-                                &window.title
-                            }
+                            "{} × {}\n{}",
+                            window.rect.width, window.rect.height, title
                         ));
-                        label.set_margin_start(rect.x.max(0) + 12);
-                        label.set_margin_top(rect.y.max(0) + 12);
+                        label.set_margin_start((window.rect.x - bounds.x).max(0) + 14);
+                        label.set_margin_top((window.rect.y - bounds.y).max(0) + 14);
                     }
                     None => {
-                        label.set_text("click a window, Esc to cancel");
-                        label.set_margin_start(12);
-                        label.set_margin_top(12);
+                        label.set_text("Click a window · Esc to cancel");
+                        label.set_margin_start(14);
+                        label.set_margin_top(14);
                     }
+                },
+                SelectionMode::Fullscreen => {
+                    label.set_text(&format!(
+                        "{} × {} · fullscreen",
+                        bounds.width, bounds.height
+                    ));
+                    label.set_margin_start(14);
+                    label.set_margin_top(14);
                 }
-                return;
-            }
-            match (state.label(), state.rect()) {
-                (Some(text), Some(rect)) => {
-                    label.set_text(&text);
-                    label.set_margin_start(rect.x.max(0) + 12);
-                    label.set_margin_top(rect.y.max(0) + 12);
-                }
-                _ => {
-                    label.set_text(if state.mode() == SelectionMode::Freeform {
-                        "drag a shape, Esc to cancel"
-                    } else {
-                        "drag to select, Esc to cancel"
-                    });
-                    label.set_margin_start(12);
-                    label.set_margin_top(12);
-                }
+                SelectionMode::Freeform => match state.rect() {
+                    Some(rect) => {
+                        label.set_text(&format!("{} × {}", rect.width, rect.height));
+                        label.set_margin_start(rect.x.max(0) + 14);
+                        label.set_margin_top(rect.y.max(0) + 14);
+                    }
+                    None => {
+                        label.set_text("Draw a shape · Esc to cancel");
+                        label.set_margin_start(14);
+                        label.set_margin_top(14);
+                    }
+                },
+                SelectionMode::Rectangle => match state.rect() {
+                    Some(rect) => {
+                        label.set_text(&format!("{} × {}", rect.width, rect.height));
+                        label.set_margin_start(rect.x.max(0) + 14);
+                        label.set_margin_top(rect.y.max(0) + 14);
+                    }
+                    None => {
+                        label.set_text("Drag to select · Esc to cancel");
+                        label.set_margin_start(14);
+                        label.set_margin_top(14);
+                    }
+                },
             }
         }
     };
@@ -228,17 +270,94 @@ pub fn select(mode: SelectionMode, frames: &[Frame], candidates: &[WindowInfo]) 
         }
     };
 
+    // --- mode bar ----------------------------------------------------
+    let bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 2);
+    bar.add_css_class(ui::MODE_BAR_CLASS);
+    bar.set_halign(gtk4::Align::Center);
+    bar.set_valign(gtk4::Align::Start);
+    bar.set_margin_top(14);
+
+    let mut first: Option<gtk4::ToggleButton> = None;
+    for candidate in [
+        SelectionMode::Rectangle,
+        SelectionMode::Window,
+        SelectionMode::Fullscreen,
+        SelectionMode::Freeform,
+    ] {
+        let button = gtk4::ToggleButton::with_label(ui::mode_label(candidate));
+        button.set_tooltip_text(Some(ui::mode_label(candidate)));
+        button.set_active(candidate == initial);
+
+        match &first {
+            Some(first) => button.set_group(Some(first)),
+            None => first = Some(button.clone()),
+        }
+
+        button.connect_toggled({
+            let state = Rc::clone(&state);
+            let hover = Rc::clone(&hover);
+            let mode = Rc::clone(&mode);
+            let area = area.clone();
+            let update_label = update_label.clone();
+            move |button| {
+                if !button.is_active() {
+                    return;
+                }
+
+                mode.set(candidate);
+                // Switching mode starts a new selection: leftovers from the
+                // previous one would be confusing, and a stale path could be
+                // applied to the wrong rectangle.
+                *state.borrow_mut() = Selection::new(candidate);
+                *hover.borrow_mut() = None;
+
+                area.set_cursor_from_name(match candidate {
+                    SelectionMode::Window => None,
+                    _ => Some("crosshair"),
+                });
+
+                area.queue_draw();
+                update_label();
+            }
+        });
+
+        bar.append(&button);
+    }
+
+    bar.append(&gtk4::Separator::new(gtk4::Orientation::Vertical));
+
+    let cancel = ui::icon_button(&["window-close-symbolic"], "Cancel");
+    cancel.connect_clicked({
+        let state = Rc::clone(&state);
+        let finish = finish.clone();
+        move |_| {
+            state.borrow_mut().cancel();
+            finish(Outcome::Cancelled);
+        }
+    });
+    bar.append(&cancel);
+
+    overlay.add_overlay(&bar);
+
     // --- pointer -----------------------------------------------------
     // GestureDrag reports offsets relative to the press point, while the state
     // machine works in absolute canvas coordinates.
-    let press = Rc::new(std::cell::Cell::new((0.0f64, 0.0f64)));
+    let press = Rc::new(Cell::new((0.0f64, 0.0f64)));
 
     let drag = gtk4::GestureDrag::new();
     drag.connect_drag_begin({
         let state = Rc::clone(&state);
         let area = area.clone();
         let press = Rc::clone(&press);
+        let mode = Rc::clone(&mode);
         move |_, x, y| {
+            if !matches!(
+                mode.get(),
+                SelectionMode::Rectangle | SelectionMode::Freeform
+            ) {
+                return;
+            }
+
             press.set((x, y));
             state
                 .borrow_mut()
@@ -251,7 +370,15 @@ pub fn select(mode: SelectionMode, frames: &[Frame], candidates: &[WindowInfo]) 
         let area = area.clone();
         let update_label = update_label.clone();
         let press = Rc::clone(&press);
+        let mode = Rc::clone(&mode);
         move |_, offset_x, offset_y| {
+            if !matches!(
+                mode.get(),
+                SelectionMode::Rectangle | SelectionMode::Freeform
+            ) {
+                return;
+            }
+
             let (start_x, start_y) = press.get();
             let absolute = (
                 (start_x + offset_x).round() as i32,
@@ -268,7 +395,15 @@ pub fn select(mode: SelectionMode, frames: &[Frame], candidates: &[WindowInfo]) 
         let update_label = update_label.clone();
         let finish = finish.clone();
         let press = Rc::clone(&press);
+        let mode = Rc::clone(&mode);
         move |_, offset_x, offset_y| {
+            if !matches!(
+                mode.get(),
+                SelectionMode::Rectangle | SelectionMode::Freeform
+            ) {
+                return;
+            }
+
             let (start_x, start_y) = press.get();
             let absolute = (
                 (start_x + offset_x).round() as i32,
@@ -284,38 +419,45 @@ pub fn select(mode: SelectionMode, frames: &[Frame], candidates: &[WindowInfo]) 
             }
         }
     });
-    if mode == SelectionMode::Window {
-        // Hover highlights the window under the pointer; a click confirms it.
-        let motion = gtk4::EventControllerMotion::new();
-        motion.connect_motion({
-            let hover = Rc::clone(&hover);
-            let area = area.clone();
-            let update_label = update_label.clone();
-            move |_, x, y| {
-                let point = (x.round() as i32 + bounds.x, y.round() as i32 + bounds.y);
-                let found = candidates
-                    .iter()
-                    .rev()
-                    .find(|window| window.rect.contains(point))
-                    .cloned();
+    area.add_controller(drag);
 
-                let changed = hover.borrow().as_ref().map(|window| window.rect)
-                    != found.as_ref().map(|window| window.rect);
-                *hover.borrow_mut() = found;
-
-                if changed {
-                    area.queue_draw();
-                    update_label();
-                }
+    let motion = gtk4::EventControllerMotion::new();
+    motion.connect_motion({
+        let hover = Rc::clone(&hover);
+        let area = area.clone();
+        let update_label = update_label.clone();
+        let mode = Rc::clone(&mode);
+        move |_, x, y| {
+            if mode.get() != SelectionMode::Window {
+                return;
             }
-        });
-        area.add_controller(motion);
 
-        let click = gtk4::GestureClick::new();
-        click.connect_pressed({
-            let hover = Rc::clone(&hover);
-            let finish = finish.clone();
-            move |_, _, _, _| {
+            let point = (x.round() as i32 + bounds.x, y.round() as i32 + bounds.y);
+            let found = candidates
+                .iter()
+                .rev()
+                .find(|window| window.rect.contains(point))
+                .cloned();
+
+            let changed = hover.borrow().as_ref().map(|window| window.rect)
+                != found.as_ref().map(|window| window.rect);
+            *hover.borrow_mut() = found;
+
+            if changed {
+                area.queue_draw();
+                update_label();
+            }
+        }
+    });
+    area.add_controller(motion);
+
+    let click = gtk4::GestureClick::new();
+    click.connect_pressed({
+        let finish = finish.clone();
+        let hover = Rc::clone(&hover);
+        let mode = Rc::clone(&mode);
+        move |_, _, _, _| match mode.get() {
+            SelectionMode::Window => {
                 if let Some(window) = hover.borrow().clone() {
                     finish(Outcome::Selected(Confirmed {
                         rect: window.rect,
@@ -323,11 +465,14 @@ pub fn select(mode: SelectionMode, frames: &[Frame], candidates: &[WindowInfo]) 
                     }));
                 }
             }
-        });
-        area.add_controller(click);
-    } else {
-        area.add_controller(drag);
-    }
+            SelectionMode::Fullscreen => finish(Outcome::Selected(Confirmed {
+                rect: bounds,
+                path: None,
+            })),
+            _ => {}
+        }
+    });
+    area.add_controller(click);
 
     // --- keys --------------------------------------------------------
     let keys = gtk4::EventControllerKey::new();

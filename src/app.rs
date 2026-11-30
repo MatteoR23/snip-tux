@@ -1,11 +1,11 @@
 //! GTK application shell.
 //!
-//! The shell owns the capture flow: hide the window, wait for the server to
-//! settle, capture, run the overlay, compose, then open the editor or copy and
-//! quit. The pieces it calls are independent and testable; this module is the
-//! glue and the only place that knows the order.
+//! The shell owns the capture flow: capture first, overlay immediately, compose,
+//! then open the editor or copy and quit. Like the Windows 11 Snipping Tool,
+//! there is no launcher window in the way: a single invocation is a single
+//! capture, and the floating bar over the frozen desktop switches the mode.
 //!
-//! Single instance comes from `gtk::Application` and the application id, so a
+//! Single instance comes from `adw::Application` and the application id, so a
 //! second launch re-activates the running process instead of starting a second
 //! capture.
 
@@ -15,6 +15,8 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use gtk4::prelude::*;
+use libadwaita as adw;
+use libadwaita::prelude::*;
 
 use crate::capture::{self, PixelSource, compose_selection};
 use crate::clipboard;
@@ -22,14 +24,15 @@ use crate::config::{CaptureMode, Config, FullscreenScope};
 use crate::display::virtual_bounds;
 use crate::editor::{Document, export, window as editor_window};
 use crate::overlay::{SelectionMode, x11 as overlay_x11};
+use crate::ui;
 use crate::windows;
 
 pub const APP_ID: &str = "io.github.MatteoR23.SnipTux";
 pub const APP_NAME: &str = "Snip Tux";
 
-/// How long to wait for a hidden window to actually disappear. A compositor or
-/// window manager can take a frame or two, and a screenshot that contains our
-/// own window is worthless.
+/// How long to wait for the desktop to settle before grabbing pixels. A
+/// compositor or window manager can take a frame or two, and a screenshot that
+/// contains our own window is worthless.
 const SETTLE_DELAY: Duration = Duration::from_millis(200);
 
 /// What the command line asked for.
@@ -44,7 +47,9 @@ pub struct Startup {
 
 /// Run the GTK application. Blocks until it exits.
 pub fn run(startup: Startup) -> glib::ExitCode {
-    let application = gtk4::Application::builder().application_id(APP_ID).build();
+    let application = adw::Application::builder().application_id(APP_ID).build();
+
+    application.connect_startup(|_| ui::install_styles());
 
     let startup = Rc::new(startup);
     application.connect_activate(move |application| {
@@ -56,8 +61,7 @@ pub fn run(startup: Startup) -> glib::ExitCode {
     application.run_with_args::<&str>(&[])
 }
 
-fn activate(application: &gtk4::Application, startup: Rc<Startup>) {
-    tracing::debug!(mode = ?startup.mode, "activate");
+fn activate(application: &adw::Application, startup: Rc<Startup>) {
     let config = match Config::load_or_create(&startup.config_path) {
         Ok(config) => config,
         Err(error) => {
@@ -72,76 +76,21 @@ fn activate(application: &gtk4::Application, startup: Rc<Startup>) {
         }
     };
 
-    match startup.mode {
-        Some(mode) => begin_capture(application, mode, Rc::clone(&startup), config),
-        None => show_launcher(application, startup, config),
-    }
-}
-
-/// The window shown when no capture mode was requested. It is the entry point
-/// until the tray exists (M8).
-fn show_launcher(application: &gtk4::Application, startup: Rc<Startup>, config: Config) {
-    let window = gtk4::ApplicationWindow::builder()
-        .application(application)
-        .title(APP_NAME)
-        .default_width(360)
-        .default_height(240)
-        .build();
-
-    let box_ = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
-    box_.set_margin_top(16);
-    box_.set_margin_bottom(16);
-    box_.set_margin_start(16);
-    box_.set_margin_end(16);
-
-    let label = gtk4::Label::new(Some("Capture"));
-    label.add_css_class("title-3");
-    box_.append(&label);
-
-    let modes = [
-        ("Rectangle", CaptureMode::Rectangle),
-        ("Window", CaptureMode::Window),
-        ("Fullscreen", CaptureMode::Fullscreen),
-        ("Freeform", CaptureMode::Freeform),
-    ];
-
-    for (text, mode) in modes {
-        let button = gtk4::Button::with_label(text);
-        button.set_hexpand(true);
-        let application = application.clone();
-        let startup = Rc::clone(&startup);
-        let config = config.clone();
-        let window = window.clone();
-        button.connect_clicked(move |_| {
-            window.close();
-            begin_capture(&application, mode, Rc::clone(&startup), config.clone());
-        });
-        box_.append(&button);
-    }
-
-    let shortcut = gtk4::Label::new(Some(&format!("Shortcut: {}", config.hotkey.accelerator)));
-    shortcut.add_css_class("dim-label");
-    box_.append(&shortcut);
-
-    window.set_child(Some(&box_));
-    window.present();
+    let mode = startup.mode.unwrap_or(config.capture.mode);
+    tracing::debug!(?mode, "activate: starting capture");
+    begin_capture(application, mode, Rc::clone(&startup), config);
 }
 
 fn begin_capture(
-    application: &gtk4::Application,
+    application: &adw::Application,
     mode: CaptureMode,
     startup: Rc<Startup>,
     config: Config,
 ) {
-    for window in application.windows() {
-        window.set_visible(false);
-    }
-
-    // A capture may run with no window on screen. GtkApplication releases its
-    // own hold when the last window closes, and with none ever created the main
-    // loop would end before the timeout fires, so hold the application for the
+    // The capture runs with no window on screen. GtkApplication releases its own
+    // hold when the last window closes, and with none ever created the main loop
+    // would end before the timeout fires, so hold the application for the
     // duration of the capture.
-    tracing::debug!(?mode, "scheduling capture");
     let hold = application.hold();
 
     let application = application.clone();
@@ -226,7 +175,7 @@ fn capture(mode: CaptureMode, config: &Config) -> Result<Option<Document>> {
     }
 }
 
-fn finish(application: gtk4::Application, document: Document, startup: &Startup, config: &Config) {
+fn finish(application: adw::Application, document: Document, startup: &Startup, config: &Config) {
     if config.after_capture.copy {
         if let Err(error) = clipboard::copy_image(&document.render()) {
             tracing::warn!("could not copy to the clipboard: {error:#}");
@@ -269,19 +218,22 @@ fn save_document(document: &Document, config: &Config) -> Result<PathBuf> {
 }
 
 /// A minimal error window: no dialogs, so it works before any window exists.
-fn show_error(application: &gtk4::Application, message: &str) {
-    let window = gtk4::ApplicationWindow::builder()
+fn show_error(application: &adw::Application, message: &str) {
+    let window = adw::ApplicationWindow::builder()
         .application(application)
         .title(APP_NAME)
         .default_width(560)
-        .default_height(240)
+        .default_height(220)
         .build();
 
+    let toolbar_view = adw::ToolbarView::new();
+    toolbar_view.add_top_bar(&adw::HeaderBar::new());
+
     let box_ = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
-    box_.set_margin_top(16);
-    box_.set_margin_bottom(16);
-    box_.set_margin_start(16);
-    box_.set_margin_end(16);
+    box_.set_margin_top(24);
+    box_.set_margin_bottom(24);
+    box_.set_margin_start(18);
+    box_.set_margin_end(18);
 
     let label = gtk4::Label::new(Some(message));
     label.set_wrap(true);
@@ -290,11 +242,14 @@ fn show_error(application: &gtk4::Application, message: &str) {
     box_.append(&label);
 
     let close = gtk4::Button::with_label("Close");
+    close.set_halign(gtk4::Align::End);
+    close.add_css_class("suggested-action");
     let window_clone = window.clone();
     close.connect_clicked(move |_| window_clone.close());
     box_.append(&close);
 
-    window.set_child(Some(&box_));
+    toolbar_view.set_content(Some(&box_));
+    window.set_content(Some(&toolbar_view));
     window.present();
 }
 

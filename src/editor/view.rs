@@ -262,6 +262,7 @@ impl Preview {
             move |_, x, y| {
                 let mut state = state.borrow_mut();
                 let point = widget_to_image(&state, &area, x, y);
+                tracing::debug!(?point, tool = ?state.tool, "drag begin");
                 press.replace(Some((x, y)));
                 state.drag_start = Some(point);
 
@@ -335,11 +336,17 @@ impl Preview {
                     return;
                 };
                 let point = widget_to_image(&state, &area, start_x + offset_x, start_y + offset_y);
+                tracing::debug!(?point, tool = ?state.tool, "drag end");
 
                 match state.tool {
                     Tool::Pen | Tool::Highlighter | Tool::Ruler => {
                         state.document.annotations_mut().extend(point);
-                        state.document.annotations_mut().finish();
+                        let committed = state.document.annotations_mut().finish();
+                        tracing::debug!(
+                            committed,
+                            strokes = state.document.annotations().items().len(),
+                            "stroke finished"
+                        );
                     }
                     Tool::Crop => {
                         if let Some(crop) = state.crop_preview.take() {
@@ -425,6 +432,7 @@ impl Preview {
         let changed = self.state.borrow_mut().document.annotations_mut().undo();
         self.state.borrow_mut().refresh_surface();
         self.area.queue_draw();
+        self.notify();
         changed
     }
 
@@ -432,6 +440,7 @@ impl Preview {
         let changed = self.state.borrow_mut().document.annotations_mut().redo();
         self.state.borrow_mut().refresh_surface();
         self.area.queue_draw();
+        self.notify();
         changed
     }
 
@@ -442,11 +451,37 @@ impl Preview {
         state.refresh_surface();
         drop(state);
         self.area.queue_draw();
+        self.notify();
         had
+    }
+
+    /// Remove every annotation, leaving the captured pixels and the crop.
+    pub fn clear_annotations(&self) -> bool {
+        let mut state = self.state.borrow_mut();
+        let had = !state.document.annotations().is_empty();
+        state.document.annotations_mut().clear();
+        state.refresh_surface();
+        drop(state);
+        self.area.queue_draw();
+        self.notify();
+        had
+    }
+
+    /// Tell the window that the document changed, so the title and any
+    /// dependent control can refresh.
+    fn notify(&self) {
+        if let Some(callback) = self.on_change.borrow().as_ref() {
+            callback();
+        }
     }
 
     pub fn document(&self) -> Document {
         self.state.borrow().document.clone()
+    }
+
+    /// Size of the exported image, crop applied.
+    pub fn output_size(&self) -> (u32, u32) {
+        self.state.borrow().document.output_size()
     }
 
     /// The image to copy or save: annotations and crop applied.

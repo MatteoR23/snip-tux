@@ -44,6 +44,14 @@ impl Document {
         self.base.dimensions()
     }
 
+    /// Size of the image the user will export, crop applied.
+    pub fn output_size(&self) -> (u32, u32) {
+        match self.crop {
+            Some(crop) => (crop.width, crop.height),
+            None => self.size(),
+        }
+    }
+
     pub fn base(&self) -> &RgbaImage {
         &self.base
     }
