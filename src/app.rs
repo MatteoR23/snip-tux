@@ -240,7 +240,7 @@ fn finish(application: gtk4::Application, document: Document, startup: &Startup,
         }
     }
 
-    if startup.open_editor {
+    if startup.open_editor && config.after_capture.open_editor {
         editor_window::open(&application, document, config.clone());
         return;
     }
