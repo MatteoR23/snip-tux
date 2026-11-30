@@ -81,6 +81,19 @@ lto = "thin"
 codegen-units = 1
 strip = "symbols"
 
+# Spike harnesses. Not part of the release binary; they need the X11 backend.
+[[example]]
+name = "x11_capture"
+required-features = ["x11"]
+
+[[example]]
+name = "x11_test_window"
+required-features = ["x11"]
+
+[[example]]
+name = "x11_overlay"
+required-features = ["x11"]
+
 [package.metadata.deb]
 maintainer = "MatteoR91 <matteorosada@gmail.com>"
 copyright = "2026, MatteoR91 <matteorosada@gmail.com>"

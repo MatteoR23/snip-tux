@@ -63,6 +63,26 @@ Runtime selection order:
 The overlay never appears in the captured frames. Cursor capture is disabled by
 default.
 
+## Overlay placement on X11
+
+GTK4 removed `gtk_window_move` and `gtk_window_resize`, so an application cannot
+ask the window manager to place a window at a specific position. The X11 canvas
+is therefore made override-redirect and configured directly through the server:
+
+1. create an undecorated `GtkWindow` sized to the virtual desktop;
+2. on `realize`, take the XID from `gdk_x11_surface_get_xid`;
+3. set `override_redirect`, `ConfigureWindow` to the virtual bounds stacked
+   above, then `SetInputFocus` so the overlay receives keys.
+
+The alternative, one `fullscreen()` window per monitor, stays inside GTK but
+needs N windows and a shared selection state. The single-canvas variant is what
+`examples/x11_overlay.rs` implements; `./docker/run.sh test-x11` checks headlessly
+that it covers the whole desktop and that the selected region stays pixel-exact
+while everything around it is dimmed.
+
+Dimming is drawn as four bands around the selection rather than a full-screen
+veil plus a cut-out, so the selected pixels are literally the captured ones.
+
 ## Settings
 
 - Path: `${XDG_CONFIG_HOME:-~/.config}/snip-tux/config.toml`.

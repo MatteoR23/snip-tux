@@ -7,8 +7,13 @@
 //! cargo run --example x11_test_window -- '#00ff00'
 //! ```
 //!
-//! The window is 400x300 at (100,100) and the process stays alive until killed.
-//! It prints `ready` once the window is mapped.
+//! The window defaults to 400x300 at (100,100) and the process stays alive
+//! until killed. It prints `ready` once the window is mapped.
+//!
+//! ```text
+//! cargo run --example x11_test_window -- '#00ff00'
+//! cargo run --example x11_test_window -- '#00ff00' --rect=0,0,1280,720
+//! ```
 
 use std::process::ExitCode;
 use std::time::Duration;
@@ -35,9 +40,19 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<()> {
-    let colour = std::env::args()
-        .nth(1)
-        .unwrap_or_else(|| "#00ff00".to_owned());
+    let mut colour = String::from("#00ff00");
+    let mut geometry = (X, Y, WIDTH, HEIGHT);
+
+    for arg in std::env::args().skip(1) {
+        if let Some(value) = arg.strip_prefix("--rect=") {
+            geometry = parse_geometry(value)?;
+        } else if arg.starts_with('-') {
+            bail!("unknown option {arg:?}");
+        } else {
+            colour = arg;
+        }
+    }
+
     let (red, green, blue) = parse_colour(&colour)?;
 
     let (conn, screen_num) = x11rb::connect(None).context("connecting to the X server")?;
@@ -64,10 +79,10 @@ fn run() -> Result<()> {
         screen.root_depth,
         window,
         screen.root,
-        X,
-        Y,
-        WIDTH,
-        HEIGHT,
+        geometry.0,
+        geometry.1,
+        geometry.2,
+        geometry.3,
         0,
         WindowClass::INPUT_OUTPUT,
         screen.root_visual,
@@ -87,13 +102,38 @@ fn run() -> Result<()> {
     }
 
     println!(
-        "ready: {WIDTH}x{HEIGHT} at ({X},{Y}) colour {}",
+        "ready: {}x{} at ({},{}) colour {}",
+        geometry.2,
+        geometry.3,
+        geometry.0,
+        geometry.1,
         format_colour(red, green, blue)
     );
 
     loop {
         std::thread::sleep(Duration::from_secs(1));
     }
+}
+
+fn parse_geometry(value: &str) -> Result<(i16, i16, u16, u16)> {
+    let parts: Vec<&str> = value.split(',').collect();
+    if parts.len() != 4 {
+        bail!("--rect expects X,Y,W,H, got {value:?}");
+    }
+
+    let number = |index: usize, name: &str| -> Result<i32> {
+        parts[index]
+            .trim()
+            .parse::<i32>()
+            .with_context(|| format!("--rect {name}"))
+    };
+
+    Ok((
+        i16::try_from(number(0, "x")?).context("--rect x is out of range")?,
+        i16::try_from(number(1, "y")?).context("--rect y is out of range")?,
+        u16::try_from(number(2, "width")?).context("--rect width is out of range")?,
+        u16::try_from(number(3, "height")?).context("--rect height is out of range")?,
+    ))
 }
 
 fn parse_colour(value: &str) -> Result<(u8, u8, u8)> {

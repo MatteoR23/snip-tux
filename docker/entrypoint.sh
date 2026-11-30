@@ -29,6 +29,24 @@ fail() {
     exit 1
 }
 
+# Background processes and temporary directories to tear down on exit. Plain
+# strings rather than arrays so the trap works regardless of shell options.
+CLEANUP_PIDS=""
+CLEANUP_DIRS=""
+
+cleanup() {
+    local pid
+    for pid in ${CLEANUP_PIDS}; do
+        kill "${pid}" 2>/dev/null || true
+    done
+    local dir
+    for dir in ${CLEANUP_DIRS}; do
+        rm -rf "${dir}"
+    done
+}
+
+trap cleanup EXIT
+
 crate_version() {
     sed -n 's/^version = "\([^"]*\)"/\1/p' "${ROOT}/Cargo.toml" | head -n 1
 }
@@ -95,8 +113,10 @@ cmd_test() {
     cmd_test_x11
 }
 
-# Headless capture check: a known window colour on Xvfb must come back
-# unchanged, and the root behind it must stay black.
+# Headless checks on Xvfb:
+#   1. a known window colour comes back unchanged, the root behind it stays black;
+#   2. the selection overlay covers the whole canvas, keeps the chosen region
+#      pixel-exact, and dims everything around it.
 cmd_test_x11() {
     log "building the X11 examples"
     cargo build --locked --examples
@@ -104,11 +124,11 @@ cmd_test_x11() {
     local display=":99"
     local out
     out="$(mktemp -d)"
+    CLEANUP_DIRS="${CLEANUP_DIRS} ${out}"
 
     log "starting Xvfb on ${display}"
     Xvfb "${display}" -screen 0 1280x720x24 +extension RANDR >/dev/null 2>&1 &
-    local xvfb_pid=$!
-    trap 'kill '"${xvfb_pid}"' 2>/dev/null || true; rm -rf '"${out}" EXIT
+    CLEANUP_PIDS="${CLEANUP_PIDS} $!"
 
     # xsetroot doubles as the readiness probe: it fails until the server accepts
     # connections.
@@ -124,11 +144,12 @@ cmd_test_x11() {
 
     local capture="${CARGO_TARGET_DIR:-target}/debug/examples/x11_capture"
     local test_window="${CARGO_TARGET_DIR:-target}/debug/examples/x11_test_window"
+    local overlay="${CARGO_TARGET_DIR:-target}/debug/examples/x11_overlay"
 
     log "mapping the test window"
     DISPLAY="${display}" "${test_window}" '#00ff00' >"${out}/window.log" 2>&1 &
     local window_pid=$!
-    trap 'kill '"${xvfb_pid}"' '"${window_pid}"' 2>/dev/null || true; rm -rf '"${out}" EXIT
+    CLEANUP_PIDS="${CLEANUP_PIDS} ${window_pid}"
 
     ready=0
     for _ in $(seq 1 50); do
@@ -152,6 +173,68 @@ cmd_test_x11() {
         || fail "expected #00ff00 inside the test window, captured ${inside:-<none>}"
     [[ "${outside}" == "#000000" ]] \
         || fail "expected #000000 outside the test window, captured ${outside:-<none>}"
+
+    # Fill the screen so the overlay's coverage can be checked at a far corner,
+    # not just next to the selection.
+    kill "${window_pid}" 2>/dev/null || true
+    sleep 0.3
+
+    log "filling the screen with the test window"
+    DISPLAY="${display}" "${test_window}" '#00ff00' --rect=0,0,1280,720 \
+        >"${out}/fullscreen.log" 2>&1 &
+    CLEANUP_PIDS="${CLEANUP_PIDS} $!"
+
+    ready=0
+    for _ in $(seq 1 50); do
+        if grep -q '^ready:' "${out}/fullscreen.log" 2>/dev/null; then
+            ready=1
+            break
+        fi
+        sleep 0.1
+    done
+    if (( ready != 1 )); then
+        cat "${out}/fullscreen.log" >&2
+        fail "the full-screen window did not map on ${display}"
+    fi
+    sleep 0.2
+
+    log "showing the selection overlay"
+    # The cairo renderer keeps the frozen capture pixel-exact; there is no GL on
+    # a bare Xvfb.
+    DISPLAY="${display}" GSK_RENDERER=cairo GDK_BACKEND=x11 \
+        "${overlay}" --demo-rect=150,150,200,150 --hold=5 >"${out}/overlay.log" 2>&1 &
+    CLEANUP_PIDS="${CLEANUP_PIDS} $!"
+
+    ready=0
+    for _ in $(seq 1 80); do
+        if grep -q '^mapped:' "${out}/overlay.log" 2>/dev/null; then
+            ready=1
+            break
+        fi
+        sleep 0.1
+    done
+    if (( ready != 1 )); then
+        cat "${out}/overlay.log" >&2
+        fail "the overlay did not map on ${display}"
+    fi
+    sleep 0.5
+
+    local selected dimmed corner
+    selected="$(DISPLAY="${display}" "${capture}" "${out}" --probe=200,200 | sed -n 's/^probe: //p')"
+    dimmed="$(DISPLAY="${display}" "${capture}" "${out}" --probe=120,120 | sed -n 's/^probe: //p')"
+    corner="$(DISPLAY="${display}" "${capture}" "${out}" --probe=1200,700 | sed -n 's/^probe: //p')"
+
+    log "selected ${selected:-<none>}, dimmed ${dimmed:-<none>}, far corner ${corner:-<none>}"
+    [[ "${selected}" == "#00ff00" ]] \
+        || fail "inside the selection the capture must be untouched, got ${selected:-<none>}"
+    [[ "${dimmed}" != "#00ff00" ]] \
+        || fail "outside the selection the capture must be dimmed, got ${dimmed:-<none>}"
+    # Same shade at the far corner means the canvas really spans the desktop and
+    # the window manager did not shrink it.
+    [[ "${corner}" == "${dimmed}" ]] \
+        || fail "the canvas does not cover the far corner: ${corner:-<none>} vs ${dimmed:-<none>}"
+
+    grep '^mapped:' "${out}/overlay.log" | sed 's/^/  overlay /'
 }
 
 cmd_build() {
