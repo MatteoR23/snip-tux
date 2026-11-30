@@ -113,15 +113,56 @@ jobs:
           cache-from: type=gha,scope=snip-tux-image
           cache-to: type=gha,scope=snip-tux-image,mode=max
 
+  # An image is never pinned before it has run the whole suite. The reference
+  # tested here is the digest, which is what the repository will pin.
+  verify:
+    name: verify published digest
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/snip-tux-docker/cargo
+          key: cargo-amd64-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-amd64-
+
+      - name: Pull the published digest
+        env:
+          IMAGE: ${{ needs.publish.outputs.image }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: docker pull "${IMAGE}@${DIGEST}"
+
+      # run.sh takes SNIP_TUX_IMAGE verbatim and never pulls it: the image is
+      # already here, by digest.
+      - name: Test the published image
+        env:
+          SNIP_TUX_IMAGE: ${{ needs.publish.outputs.image }}@${{ needs.publish.outputs.digest }}
+        run: ./docker/run.sh test
+
   # The digest, not the tag, is what the repository pins. It makes a run
   # reproducible and immune to the race between a push and this commit.
   pin:
     name: pin digest
-    needs: publish
+    needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
+      actions: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -160,3 +201,10 @@ jobs:
 
           git commit -m "chore(docker): pin image digest"
           git push
+
+      # A push made with GITHUB_TOKEN does not trigger any workflow, so without
+      # this the pin commit would carry no checks at all.
+      - name: Dispatch CI on the pinned commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run ci.yml --ref main

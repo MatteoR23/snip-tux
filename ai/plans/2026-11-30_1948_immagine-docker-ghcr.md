@@ -4,10 +4,10 @@
 
 - Stato: in corso
 - Avanzamento: 5/6 passi (83%)
-- Ultimo aggiornamento: 2026-11-30 1955
+- Ultimo aggiornamento: 2026-11-30 2306
 - In corso: P6 — verifica e chiusura
 - Bloccato da: —
-- Prossima azione: push su GitHub, poi pin automatico e CI verde
+- Prossima azione: nuova run `Image` con `verify` prima del `pin`
 
 | Passo | Stato |
 |---|---|
@@ -104,13 +104,18 @@ Nuovo `.github/workflows/image.yml`:
   (`packages: write`), build `linux/amd64,linux/arm64`, push di `:1` e
   `:sha-<commit breve>`, cache `type=gha`, label `org.opencontainers.image.source`
   per collegare il package al repository;
-- job `pin` (`contents: write`, `needs: publish`): scrive `docker/image.lock`
-  con il digest riportato da `build-push-action` e committa
-  `chore(docker): pin image digest`. I push con `GITHUB_TOKEN` non riattivano
-  i workflow, quindi il loop è escluso per costruzione;
-- azione manuale una volta sola: rendere il package pubblico in
-  *Settings → Packages*. Non blocca la CI, che usa il token, ma serve ai
-  `docker pull` anonimi.
+- job `pin` (`contents: write`, `needs: verify`): scrive `docker/image.lock`
+  con il digest riportato da `build-push-action`, committa
+  `chore(docker): pin image digest` e lancia `gh workflow run ci.yml --ref main`,
+  perché un push fatto con `GITHUB_TOKEN` non attiva workflow: senza il
+  dispatch il commit di pin non avrebbe alcun check;
+- job `verify` (`needs: publish`): scarica `name@sha256:<digest>` e ci esegue
+  `./docker/run.sh test`. Il pin avanza solo su un'immagine già verde;
+- nessuna azione manuale sul package: il repository è pubblico e il package
+  collegato eredita la visibilità. Verificato il 2026-11-30 con un
+  `docker pull` anonimo (manifest HTTP 200) e nessuna credenziale configurata;
+  se in futuro il package diventasse privato, `docker login ghcr.io` ripristina
+  l'accesso locale.
 
 ### P4 — CI consuma l'immagine
 
@@ -141,15 +146,21 @@ Eseguito il 2026-11-30 19:54:
 - `deb` e `tarball`: artefatti in `dist/` di proprietà dell'utente host ✓
 - `doctor`: Rust 1.85.1, GTK 4.18.6, libadwaita 1.7.6, glibc 2.41 ✓
 - bootstrap senza digest: warning, pull negato, suggerimenti azionabili ✓
+- pubblicazione reale: `Image` run 46489554468 verde in 21m49s (amd64+arm64),
+  commit `61b045e` con digest `sha256:bb21e0d3…`; pull anonimo del digest
+  corrispondente ✓
+- bootstrap CI: la run del commit di implementazione è rossa con
+  `manifest unknown`, come previsto; è il motivo per cui esistono `verify`,
+  `pin` con dispatch e i due job qui sopra ✓
 
 Resta da fare:
 
-1. `./docker/run.sh gui` a 1x e 2x su XFCE: verifica manuale.
-2. Push: il primo push pubblica l'immagine e committa il pin; la CI può
-   risultare rossa finché il package non esiste, e si ri-esegue dopo il pin.
+1. push di `verify` + dispatch: la nuova run `Image` deve passare per
+   `verify` prima del `pin`, e il `pin` deve lasciare una CI verde sul proprio
+   commit.
+2. `./docker/run.sh gui` a 1x e 2x su XFCE: verifica manuale.
 3. CI verde su amd64 e arm64; nessun `docker build` nei log di
    `test`/`build-*`.
-4. Cambio di Dockerfile in una PR: `validate` verde, `publish` + `pin` su main.
 
 ## 4. Criteri di accettazione
 

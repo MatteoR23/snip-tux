@@ -80,14 +80,19 @@ Set `SNIP_TUX_SKIP_PULL=1` to forbid the network pull entirely.
 - a pull request touching the Dockerfile builds it for amd64 without pushing;
 - a push to `main` builds `linux/amd64` and `linux/arm64` and pushes `:1` and
   `:sha-<commit>`;
-- the `pin` job then commits `docker/image.lock` with the manifest digest
-  (`chore(docker): pin image digest`). CI picks the new image up on its next
-  run; running that commit's CI against the previous digest is expected.
+- the `verify` job then pulls `name@sha256:<digest>` and runs the whole test
+  suite inside it. An image that does not pass is never pinned;
+- the `pin` job commits `docker/image.lock` with the manifest digest
+  (`chore(docker): pin image digest`) and dispatches CI on that commit, because
+  a push made with `GITHUB_TOKEN` does not trigger workflows by itself.
 
-One manual step after the first publication: make the package public in
-*Settings → Packages* of the repository. CI reads it through `GITHUB_TOKEN`,
-but anonymous `docker pull` needs public visibility. Until then, log in once
-with `docker login ghcr.io` and a token that has `read:packages`.
+The package is public without any manual step: a package linked to a public
+repository inherits its visibility, and the OCI `source` label in the workflow
+makes that link explicit. Verified on 2026-11-30 with an anonymous
+`docker pull` (`ghcr.io/matteor23/snip-tux-dev:1`, manifest HTTP 200) and no
+credentials configured. If the package is ever made private, `docker login
+ghcr.io` with a token that has `read:packages` restores local access; CI reads
+it through `GITHUB_TOKEN` either way.
 
 ## Why Debian 13
 
