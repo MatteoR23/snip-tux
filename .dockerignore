@@ -1,0 +1,20 @@
+# Build context for the Debian build image.
+#
+# The container mounts the repository at runtime instead of copying it, so the
+# context only needs docker/entrypoint.sh.
+
+.git
+.github
+target
+.docker-target
+dist
+
+*.deb
+*.pkg.tar.*
+*.AppImage
+*.tar.gz
+*.sha256
+
+.idea
+.vscode
+.DS_Store
