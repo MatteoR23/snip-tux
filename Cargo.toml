@@ -87,7 +87,18 @@ copyright = "2026, MatteoR91 <matteorosada@gmail.com>"
 license-file = ["LICENSE"]
 section = "graphics"
 priority = "optional"
-depends = "libgtk-4-1 (>= 4.18), libadwaita-1-0 (>= 1.7), libc6 (>= 2.39)"
+depends = "libgtk-4-1 (>= 4.18), libadwaita-1-0 (>= 1.7), libc6 (>= 2.41)"
+extended-description = """
+Snip Tux is a native screenshot tool for Linux with a workflow inspired by
+the Windows 11 Snipping Tool. It captures a rectangle, a single window, or
+the whole desktop, and keeps multi-monitor layouts with mixed DPI and
+rotated outputs correct. Captures open an annotation editor with crop, pen,
+highlighter, and OCR.
+
+Support starts with X11. KDE Plasma Wayland and wlroots-based compositors
+are planned next. GNOME Wayland is not supported, because the shell does
+not allow third-party applications to capture the screen or draw an overlay.
+"""
 assets = [
     ["target/release/snip-tux", "usr/bin/", "755"],
     ["data/io.github.MatteoR23.SnipTux.desktop", "usr/share/applications/", "644"],
