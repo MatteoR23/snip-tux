@@ -29,8 +29,20 @@ The timestamp uses local time and is sortable. Examples:
 ```markdown
 # Fase N — Titolo
 
+## Stato avanzamento
+
+- Stato: pronto
+- Avanzamento: 0/M passi (0%)
+- Ultimo aggiornamento: YYYY-MM-DD HHMM
+- In corso: —
+- Bloccato da: —
+- Prossima azione: ...
+
+| Passo | Stato |
+|---|---|
+| N1 — Titolo | da fare |
+
 - Data:
-- Stato: pronto | in corso | bloccato | completato
 - Timebox:
 - Fase successiva:
 
@@ -48,5 +60,8 @@ The timestamp uses local time and is sortable. Examples:
 
 ## Prossime mosse
 ```
+
+The `## Stato avanzamento` block is mandatory and comes first, before the
+metadata bullets. Its shape and rules are in `AGENTS.md`.
 
 The current plan is [2026-11-30_0048_fase-0-bootstrap.md](2026-11-30_0048_fase-0-bootstrap.md).

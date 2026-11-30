@@ -6,11 +6,52 @@ Snip Tux is a lightweight Windows 11-style screenshot tool for Linux, written in
 ## Start here
 
 - Read the newest plan in `ai/plans/`. Before starting a phase, create
-  `ai/plans/YYYY-MM-DD_HHMM_<slug>.md`, commit it separately, and keep its status updated.
+  `ai/plans/YYYY-MM-DD_HHMM_<slug>.md`, commit it separately, and keep its
+  progress block and status updated.
 - Ask before changing the app ID, the GTK/libadwaita floor, dependency pins,
   supported platforms, or packaging metadata.
 - Read `docs/architecture.md` and `docs/platform-support.md` before touching
   capture, overlay, display geometry, or packaging.
+
+## Plan progress
+
+Every plan opens with a `## Stato avanzamento` section directly after the title,
+before any other heading. It is the first thing a reader sees, and it must be
+true: update it in the same commit that changes what it reports.
+
+Required shape:
+
+```markdown
+## Stato avanzamento
+
+- Stato: pronto | in corso | bloccato | completato
+- Avanzamento: 3/9 passi (33%)
+- Ultimo aggiornamento: 2026-11-30 01:47
+- In corso: M2 — overlay rettangolo e freeform
+- Bloccato da: —
+- Prossima azione: una riga sola
+
+| Passo | Stato |
+|---|---|
+| M1 — Shell applicativa | fatto |
+| M2 — Overlay | in corso |
+| M3 — Cattura → documento | da fare |
+```
+
+Rules:
+
+- `Stato` owns the phase state. Do not repeat it in the metadata bullets below;
+  one field, one meaning.
+- Step states: `fatto`, `in corso`, `da fare`, `saltato`, `bloccato`. `saltato`
+  always carries a reason in the plan body.
+- `Avanzamento` counts steps, not effort. `fatto` and `saltato` are closed, `in
+  corso` is not.
+- `Ultimo aggiornamento` is `YYYY-MM-DD HHMM`, local time.
+- `Prossima azione` names exactly one thing, never a list.
+- Keep it scannable: one row per step, no prose, no history. Detail belongs in
+  the plan body.
+- When the phase closes, set `Stato: completato`, count every step, and leave the
+  table in place as a record.
 
 ## Commands (Docker is the source of truth)
 
