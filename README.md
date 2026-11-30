@@ -55,7 +55,9 @@ The release build environment is a Docker container based on Debian 13; see
 
 ## Build
 
-The Docker environment is introduced in Phase 0. Once available:
+The Docker environment is a published image (`ghcr.io/matteor23/snip-tux-dev`),
+pulled on first use and pinned by digest in `docker/image.lock`. Nothing
+rebuilds it.
 
 ```bash
 ./docker/run.sh test

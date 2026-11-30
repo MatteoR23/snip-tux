@@ -3,6 +3,16 @@
 The release environment is a Debian 13 (`trixie`) container. The base image is
 pinned by digest, so a rebuild cannot silently change the toolchain.
 
+It is built once by CI and published as a package:
+
+```
+ghcr.io/matteor23/snip-tux-dev:1
+```
+
+`docker/run.sh` pulls that image and **never builds it**. The tag `:1` is the
+moving tag; the exact layers are pinned by digest in `docker/image.lock`, so CI
+and every developer run the same image.
+
 It provides:
 
 - GTK 4.18 and libadwaita 1.7 development headers (the API floor)
@@ -17,7 +27,8 @@ It provides:
 docker/
 ├── Dockerfile      Debian 13 image, digest-pinned
 ├── entrypoint.sh   targets, runs inside the container
-└── run.sh          wrapper: builds the image, mounts the repo
+├── image.lock      published image pinned by digest (written by CI)
+└── run.sh          wrapper: pulls the image, mounts the repo
 ```
 
 `justfile` in the repository root mirrors the same targets.
@@ -34,25 +45,49 @@ docker/
 ./docker/run.sh gui           # run the binary on the host X11 socket
 ./docker/run.sh doctor        # toolchain and library versions
 ./docker/run.sh shell         # interactive shell
+./docker/run.sh image         # rebuild the image locally (Dockerfile work)
 ./docker/run.sh help          # target list
 ```
 
-The first three are also available as `just test`, `just deb`, `just gui`.
+Every target except `image` works offline once the image has been pulled once.
+Set `SNIP_TUX_SKIP_PULL=1` to forbid the network pull entirely.
 
 ## How the wrapper works
 
-- **Identity.** The image is tagged `snip-tux-dev:<uid>-<gid>` and built with
-  the host UID/GID, so files written into the bind mount belong to you. A
-  different user builds a different image; layers are cached.
+- **Image.** Pulled from GHCR as `name@sha256:...`, the reference in
+  `docker/image.lock`. `SNIP_TUX_IMAGE` overrides it and is used verbatim,
+  never pulled: that is how a local build (`snip-tux-local:dev`) is selected.
+- **Identity.** The image carries one fixed user; `run.sh` passes
+  `--user "$(id -u):$(id -g)"` so files written into the bind mount belong to
+  you. No image rebuild is needed for a different user or machine.
+- **Home.** `HOME=/tmp` inside the container: an arbitrary uid has no passwd
+  entry, and nothing may depend on one.
 - **Repository.** Mounted at `/build`, read-write.
 - **Build output.** Goes to `/build/.docker-target`, kept separate from the
-  host's `target/` so the fast local loop and the container never fight over
-  the same artifacts. Both are gitignored.
+  host's `target/` so the fast local loop and the container never fight over the
+  same artifacts. Both are gitignored.
 - **Cargo cache.** `${XDG_CACHE_HOME:-~/.cache}/snip-tux-docker/cargo` is
-  mounted at `/cache/cargo`. It survives image rebuilds, so dependency
-  downloads happen once.
-- **Toolchain.** `/usr/local/rustup` and `/usr/local/cargo` live in the image;
-  `CARGO_HOME` is redirected to the cache volume at runtime.
+  mounted at `/cache/cargo` and survives image changes, so dependency downloads
+  happen once.
+- **Toolchain.** `/usr/local/rustup` and `/usr/local/cargo` live in the image
+  and are world-writable; `CARGO_HOME` is redirected to the cache volume at
+  runtime.
+
+## Publishing
+
+`.github/workflows/image.yml` owns the package:
+
+- a pull request touching the Dockerfile builds it for amd64 without pushing;
+- a push to `main` builds `linux/amd64` and `linux/arm64` and pushes `:1` and
+  `:sha-<commit>`;
+- the `pin` job then commits `docker/image.lock` with the manifest digest
+  (`chore(docker): pin image digest`). CI picks the new image up on its next
+  run; running that commit's CI against the previous digest is expected.
+
+One manual step after the first publication: make the package public in
+*Settings → Packages* of the repository. CI reads it through `GITHUB_TOKEN`,
+but anonymous `docker pull` needs public visibility. Until then, log in once
+with `docker login ghcr.io` and a token that has `read:packages`.
 
 ## Why Debian 13
 

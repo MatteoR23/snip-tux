@@ -55,7 +55,7 @@ Rules:
 
 ## Commands (Docker is the source of truth)
 
-The Docker wrapper is added in Phase 0. Once present:
+The wrapper mounts the repository into the published build image:
 
 - Test: `./docker/run.sh test` (fmt + clippy + tests, headless Xvfb)
 - Build: `./docker/run.sh build`
@@ -63,6 +63,10 @@ The Docker wrapper is added in Phase 0. Once present:
 - Tarball: `./docker/run.sh tarball`
 - PKGBUILD check: `./docker/run.sh pkgbuild`
 - Shell: `./docker/run.sh shell`
+- Rebuild the image: `./docker/run.sh image` (only when `docker/**` changes)
+
+The image is a GHCR package pinned by digest in `docker/image.lock`. Every
+target pulls it and never rebuilds it; only `image` builds locally.
 
 The host may have newer GTK; never rely on it for release behavior.
 

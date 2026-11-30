@@ -17,8 +17,6 @@ ARG RUST_VERSION=1.85.1
 # building with RUST_VERSION, and rust-toolchain.toml keeps the host honest.
 ARG PACKAGING_RUST_VERSION=1.88.0
 ARG CARGO_DEB_VERSION=3.8.0
-ARG USER_UID=1000
-ARG USER_GID=1000
 
 ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8 \
@@ -80,11 +78,13 @@ RUN rustup toolchain install "${PACKAGING_RUST_VERSION}" --profile minimal \
 # that user, so widen the permissions once here.
 RUN chmod -R a+rwX "${RUSTUP_HOME}" "${CARGO_HOME}"
 
-# Mirror the host identity. UID/GID are build args because a user cannot be
-# renamed or renumbered without a rebuild; docker/run.sh passes the host values
-# and tags the image with them, so the rebuild happens once per identity.
-RUN groupadd --gid "${USER_GID}" dev \
-    && useradd --uid "${USER_UID}" --gid dev --create-home --shell /bin/bash dev
+# One fixed user, so the image is usable on its own. docker/run.sh overrides it
+# at runtime with `--user <host uid>:<host gid>` and mounts the repository at
+# /build, so build output belongs to the invoking user without a per-identity
+# image. Nothing in here depends on the identity, which is what makes the image
+# publishable as a single artifact (see docker/README.md).
+RUN groupadd --gid 1000 dev \
+    && useradd --uid 1000 --gid dev --create-home --shell /bin/bash dev
 
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint
 RUN chmod 0755 /usr/local/bin/entrypoint

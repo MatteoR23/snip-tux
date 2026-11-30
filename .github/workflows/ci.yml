@@ -8,6 +8,9 @@ on:
 
 permissions:
   contents: read
+  # The build image is a GHCR package. Reading it keeps the jobs working even
+  # while the package is still private.
+  packages: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -24,22 +27,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: docker/setup-buildx-action@v3
-
-      # The image is built here, with the GitHub Actions layer cache, and then
-      # reused by docker/run.sh through SNIP_TUX_SKIP_IMAGE_BUILD.
-      - name: Build image
-        uses: docker/build-push-action@v6
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
         with:
-          context: .
-          file: ./docker/Dockerfile
-          load: true
-          tags: snip-tux-dev:ci
-          build-args: |
-            USER_UID=1001
-            USER_GID=1001
-          cache-from: type=gha,scope=snip-tux-amd64
-          cache-to: type=gha,scope=snip-tux-amd64,mode=max
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Cache cargo registry
         uses: actions/cache@v4
@@ -48,11 +41,13 @@ jobs:
           key: cargo-amd64-${{ hashFiles('Cargo.lock') }}
           restore-keys: cargo-amd64-
 
+      # Pulls the digest-pinned image from docker/image.lock and prints the
+      # toolchain, so a broken pin fails here rather than mid-build.
+      - name: Fetch image
+        run: ./docker/run.sh doctor
+
       # fmt, clippy (all features), unit tests, asset validation.
       - name: Test
-        env:
-          SNIP_TUX_IMAGE: snip-tux-dev:ci
-          SNIP_TUX_SKIP_IMAGE_BUILD: "1"
         run: ./docker/run.sh test
 
   build-amd64:
@@ -62,20 +57,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: docker/setup-buildx-action@v3
-
-      - name: Build image
-        uses: docker/build-push-action@v6
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
         with:
-          context: .
-          file: ./docker/Dockerfile
-          load: true
-          tags: snip-tux-dev:ci
-          build-args: |
-            USER_UID=1001
-            USER_GID=1001
-          cache-from: type=gha,scope=snip-tux-amd64
-          cache-to: type=gha,scope=snip-tux-amd64,mode=max
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Cache cargo registry
         uses: actions/cache@v4
@@ -85,9 +72,6 @@ jobs:
           restore-keys: cargo-amd64-
 
       - name: Build
-        env:
-          SNIP_TUX_IMAGE: snip-tux-dev:ci
-          SNIP_TUX_SKIP_IMAGE_BUILD: "1"
         run: ./docker/run.sh build
 
   # 0.1 targets X11 on amd64. arm64 must stay buildable, but a missing or
@@ -101,20 +85,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: docker/setup-buildx-action@v3
-
-      - name: Build image
-        uses: docker/build-push-action@v6
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
         with:
-          context: .
-          file: ./docker/Dockerfile
-          load: true
-          tags: snip-tux-dev:ci
-          build-args: |
-            USER_UID=1001
-            USER_GID=1001
-          cache-from: type=gha,scope=snip-tux-arm64
-          cache-to: type=gha,scope=snip-tux-arm64,mode=max
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Cache cargo registry
         uses: actions/cache@v4
@@ -123,8 +99,7 @@ jobs:
           key: cargo-arm64-${{ hashFiles('Cargo.lock') }}
           restore-keys: cargo-arm64-
 
+      # The manifest covers amd64 and arm64, so the pull picks the native arm64
+      # image; nothing is rebuilt.
       - name: Build
-        env:
-          SNIP_TUX_IMAGE: snip-tux-dev:ci
-          SNIP_TUX_SKIP_IMAGE_BUILD: "1"
         run: ./docker/run.sh build

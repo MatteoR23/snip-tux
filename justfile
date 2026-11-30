@@ -12,6 +12,10 @@ default:
 test:
 	./docker/run.sh test
 
+# rebuild the Docker image locally (only needed when docker/** changes)
+image:
+	./docker/run.sh image
+
 # release build
 build:
 	./docker/run.sh build
@@ -44,7 +48,7 @@ doctor:
 shell:
 	./docker/run.sh shell
 
-# remove host build artifacts and the image for the current UID/GID
+# remove host build artifacts and the locally built image
 clean:
 	rm -rf .docker-target dist
-	-docker image rm -f "snip-tux-dev:$(id -u)-$(id -g)"
+	-docker image rm -f snip-tux-local:dev

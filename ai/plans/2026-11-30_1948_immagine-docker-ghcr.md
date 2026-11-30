@@ -3,20 +3,20 @@
 ## Stato avanzamento
 
 - Stato: in corso
-- Avanzamento: 0/6 passi (0%)
-- Ultimo aggiornamento: 2026-11-30 1948
-- In corso: P1 — Dockerfile senza identità
+- Avanzamento: 5/6 passi (83%)
+- Ultimo aggiornamento: 2026-11-30 1955
+- In corso: P6 — verifica e chiusura
 - Bloccato da: —
-- Prossima azione: rimuovere i build arg UID/GID dal Dockerfile
+- Prossima azione: push su GitHub, poi pin automatico e CI verde
 
 | Passo | Stato |
 |---|---|
-| P1 — Dockerfile senza identità | in corso |
-| P2 — run.sh pull-only e digest pinnato | da fare |
-| P3 — workflow immagine multi-arch | da fare |
-| P4 — CI consuma l'immagine | da fare |
-| P5 — documentazione | da fare |
-| P6 — verifica e chiusura | da fare |
+| P1 — Dockerfile senza identità | fatto |
+| P2 — run.sh pull-only e digest pinnato | fatto |
+| P3 — workflow immagine multi-arch | fatto |
+| P4 — CI consuma l'immagine | fatto |
+| P5 — documentazione | fatto |
+| P6 — verifica e chiusura | in corso |
 
 ## 1. Problema
 
@@ -133,16 +133,23 @@ Nuovo `.github/workflows/image.yml`:
 
 ### P6 — verifica e chiusura
 
-1. `./docker/run.sh image`: build locale dell'immagine generica, poi
-   `SNIP_TUX_IMAGE=snip-tux-local:dev ./docker/run.sh test` in un repo pulito.
-2. `./docker/run.sh deb` e `tarball`: i file in `dist/` devono appartenere
-   all'utente host.
-3. `./docker/run.sh gui` a 1x e 2x, registrato qui.
-4. Push: il primo push pubblica l'immagine e committa il pin; la CI può
+Eseguito il 2026-11-30 19:54:
+
+- `./docker/run.sh image`: build locale dell'immagine generica ✓
+- `SNIP_TUX_IMAGE=snip-tux-local:dev ./docker/run.sh test`: fmt, clippy, 31
+  test unitari, AppStream, Xvfb (overlay 1280x720, pixel attesi) ✓
+- `deb` e `tarball`: artefatti in `dist/` di proprietà dell'utente host ✓
+- `doctor`: Rust 1.85.1, GTK 4.18.6, libadwaita 1.7.6, glibc 2.41 ✓
+- bootstrap senza digest: warning, pull negato, suggerimenti azionabili ✓
+
+Resta da fare:
+
+1. `./docker/run.sh gui` a 1x e 2x su XFCE: verifica manuale.
+2. Push: il primo push pubblica l'immagine e committa il pin; la CI può
    risultare rossa finché il package non esiste, e si ri-esegue dopo il pin.
-5. CI verde su amd64 e arm64; nessun `docker build` nei log di
+3. CI verde su amd64 e arm64; nessun `docker build` nei log di
    `test`/`build-*`.
-6. Cambio di Dockerfile in una PR: `validate` verde, `publish` + `pin` su main.
+4. Cambio di Dockerfile in una PR: `validate` verde, `publish` + `pin` su main.
 
 ## 4. Criteri di accettazione
 
