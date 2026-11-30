@@ -3,6 +3,9 @@
 //! X11 uses EWMH, wlroots compositors use their IPC, and KWin uses
 //! `queryWindowInfo` plus `CaptureWindow`.
 
+#[cfg(feature = "x11")]
+pub mod x11;
+
 use crate::display::Rect;
 
 /// A capturable window.

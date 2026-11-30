@@ -22,6 +22,7 @@ use crate::config::{CaptureMode, Config, FullscreenScope};
 use crate::display::{Rect, virtual_bounds};
 use crate::editor::{Document, export, window as editor_window};
 use crate::overlay::{SelectionMode, x11 as overlay_x11};
+use crate::windows;
 
 pub const APP_ID: &str = "io.github.MatteoR23.SnipTux";
 pub const APP_NAME: &str = "Snip Tux";
@@ -186,23 +187,29 @@ fn capture(mode: CaptureMode, config: &Config) -> Result<Option<Document>> {
                 .context("the fullscreen selection does not overlap any output")?;
             Ok(Some(Document::from_composition(composition)))
         }
-        CaptureMode::Window => {
-            // Window mode is M7: EWMH window list, frame extents, and highlight
-            // under the pointer. Refuse instead of silently behaving like a
-            // rectangle, so the gap is visible.
-            Err(anyhow::anyhow!(
-                "window mode is not implemented yet (phase 1, M7); \
-                 use --rect or --fullscreen"
-            ))
-        }
-        CaptureMode::Rectangle | CaptureMode::Freeform => {
+        CaptureMode::Window | CaptureMode::Rectangle | CaptureMode::Freeform => {
             let frames = source.capture_all()?;
-            let selection_mode = match mode {
-                CaptureMode::Freeform => SelectionMode::Freeform,
-                _ => SelectionMode::Rectangle,
+
+            // The window list is read after the capture and before the overlay:
+            // the overlay is override-redirect and never appears in either.
+            let candidates = if mode == CaptureMode::Window {
+                use windows::WindowProvider as _;
+                let provider = windows::x11::X11Windows::connect()?;
+                let mut list = provider.windows()?;
+                // Never offer our own editor as a capture target.
+                list.retain(|window| !windows::x11::is_own_class(&window.class));
+                if list.is_empty() {
+                    anyhow::bail!(
+                        "window mode found no capturable windows: the window manager \
+                         must support EWMH (_NET_CLIENT_LIST)"
+                    );
+                }
+                list
+            } else {
+                Vec::new()
             };
 
-            let confirmed = match overlay_x11::select(selection_mode, &frames)? {
+            let confirmed = match overlay_x11::select(selection_mode(mode), &frames, &candidates)? {
                 overlay_x11::Outcome::Cancelled => return Ok(None),
                 overlay_x11::Outcome::Selected(confirmed) => confirmed,
             };

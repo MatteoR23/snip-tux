@@ -23,6 +23,7 @@ use x11rb::protocol::xproto::{
 use super::state::{Confirmed, Selection, SelectionMode};
 use crate::capture::{Frame, compose_canvas};
 use crate::display::{Rect, virtual_bounds};
+use crate::windows::WindowInfo;
 
 /// What the user did.
 #[derive(Debug, Clone, PartialEq)]
@@ -37,7 +38,7 @@ pub enum Outcome {
 /// must finish before the editor exists, and returning an outcome keeps the
 /// calling code linear. The loop uses the same `glib` context as the
 /// application.
-pub fn select(mode: SelectionMode, frames: &[Frame]) -> Result<Outcome> {
+pub fn select(mode: SelectionMode, frames: &[Frame], candidates: &[WindowInfo]) -> Result<Outcome> {
     let outputs: Vec<_> = frames.iter().map(|frame| frame.output.clone()).collect();
     let bounds = virtual_bounds(&outputs).context("nothing to capture: no outputs")?;
 
@@ -70,6 +71,10 @@ pub fn select(mode: SelectionMode, frames: &[Frame]) -> Result<Outcome> {
     label.set_margin_start(12);
     label.set_margin_top(12);
 
+    // Window mode has no drag: the window under the pointer is highlighted and
+    // a click confirms it.
+    let hover: Rc<RefCell<Option<WindowInfo>>> = Rc::new(RefCell::new(None));
+
     let overlay = gtk4::Overlay::new();
     overlay.set_child(Some(&picture));
     overlay.add_overlay(&area);
@@ -83,11 +88,15 @@ pub fn select(mode: SelectionMode, frames: &[Frame]) -> Result<Outcome> {
         .build();
 
     // --- drawing -----------------------------------------------------
+    let candidates: Rc<Vec<WindowInfo>> = Rc::new(candidates.to_vec());
+
     area.set_draw_func({
         let state = Rc::clone(&state);
+        let hover = Rc::clone(&hover);
         move |_, cr, width, height| {
             let state = state.borrow();
             let (canvas_width, canvas_height) = (f64::from(width), f64::from(height));
+            let hovered = hover.borrow().clone();
 
             // Even-odd: the canvas plus the selection means "everything except
             // the selection" in one path, and it works for rectangles and
@@ -95,7 +104,20 @@ pub fn select(mode: SelectionMode, frames: &[Frame]) -> Result<Outcome> {
             cr.set_fill_rule(gtk4::cairo::FillRule::EvenOdd);
             cr.rectangle(0.0, 0.0, canvas_width, canvas_height);
 
-            if let Some(rect) = state.rect() {
+            let highlight = if state.mode() == SelectionMode::Window {
+                hovered.as_ref().map(|window| {
+                    Rect::new(
+                        window.rect.x - bounds.x,
+                        window.rect.y - bounds.y,
+                        window.rect.width,
+                        window.rect.height,
+                    )
+                })
+            } else {
+                None
+            };
+
+            if let Some(rect) = highlight.or_else(|| state.rect()) {
                 let (x, y) = (f64::from(rect.x), f64::from(rect.y));
                 let (w, h) = (f64::from(rect.width), f64::from(rect.height));
 
@@ -118,7 +140,7 @@ pub fn select(mode: SelectionMode, frames: &[Frame]) -> Result<Outcome> {
             let _ = cr.fill();
 
             // Outline so the selection stays visible on dark captures.
-            if let Some(rect) = state.rect() {
+            if let Some(rect) = highlight.or_else(|| state.rect()) {
                 cr.set_source_rgba(1.0, 1.0, 1.0, 0.95);
                 cr.set_line_width(1.0);
                 cr.rectangle(
@@ -136,8 +158,39 @@ pub fn select(mode: SelectionMode, frames: &[Frame]) -> Result<Outcome> {
     let update_label = {
         let label = label.clone();
         let state = Rc::clone(&state);
+        let hover = Rc::clone(&hover);
         move || {
             let state = state.borrow();
+            if state.mode() == SelectionMode::Window {
+                match hover.borrow().as_ref() {
+                    Some(window) => {
+                        let rect = Rect::new(
+                            window.rect.x - bounds.x,
+                            window.rect.y - bounds.y,
+                            window.rect.width,
+                            window.rect.height,
+                        );
+                        label.set_text(&format!(
+                            "{} x {}\n{}",
+                            window.rect.width,
+                            window.rect.height,
+                            if window.title.is_empty() {
+                                &window.class
+                            } else {
+                                &window.title
+                            }
+                        ));
+                        label.set_margin_start(rect.x.max(0) + 12);
+                        label.set_margin_top(rect.y.max(0) + 12);
+                    }
+                    None => {
+                        label.set_text("click a window, Esc to cancel");
+                        label.set_margin_start(12);
+                        label.set_margin_top(12);
+                    }
+                }
+                return;
+            }
             match (state.label(), state.rect()) {
                 (Some(text), Some(rect)) => {
                     label.set_text(&text);
@@ -231,7 +284,50 @@ pub fn select(mode: SelectionMode, frames: &[Frame]) -> Result<Outcome> {
             }
         }
     });
-    area.add_controller(drag);
+    if mode == SelectionMode::Window {
+        // Hover highlights the window under the pointer; a click confirms it.
+        let motion = gtk4::EventControllerMotion::new();
+        motion.connect_motion({
+            let hover = Rc::clone(&hover);
+            let area = area.clone();
+            let update_label = update_label.clone();
+            move |_, x, y| {
+                let point = (x.round() as i32 + bounds.x, y.round() as i32 + bounds.y);
+                let found = candidates
+                    .iter()
+                    .rev()
+                    .find(|window| window.rect.contains(point))
+                    .cloned();
+
+                let changed = hover.borrow().as_ref().map(|window| window.rect)
+                    != found.as_ref().map(|window| window.rect);
+                *hover.borrow_mut() = found;
+
+                if changed {
+                    area.queue_draw();
+                    update_label();
+                }
+            }
+        });
+        area.add_controller(motion);
+
+        let click = gtk4::GestureClick::new();
+        click.connect_pressed({
+            let hover = Rc::clone(&hover);
+            let finish = finish.clone();
+            move |_, _, _, _| {
+                if let Some(window) = hover.borrow().clone() {
+                    finish(Outcome::Selected(Confirmed {
+                        rect: window.rect,
+                        path: None,
+                    }));
+                }
+            }
+        });
+        area.add_controller(click);
+    } else {
+        area.add_controller(drag);
+    }
 
     // --- keys --------------------------------------------------------
     let keys = gtk4::EventControllerKey::new();
