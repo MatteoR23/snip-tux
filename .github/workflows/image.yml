@@ -157,7 +157,9 @@ jobs:
   # reproducible and immune to the race between a push and this commit.
   pin:
     name: pin digest
-    needs: verify
+    # `publish` is a direct dependency too, otherwise its outputs are not
+    # available in the `needs` context and the lock would be written empty.
+    needs: [publish, verify]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
