@@ -41,7 +41,13 @@ Runtime selection order:
 - Within one output: export native pixels, 1:1.
 - Multi-output, same scale: stitch at native resolution.
 - Mixed DPI: export at the scale of the output with the largest intersection
-  area; document the result and test it.
+  area. `display::plan_export` returns one tile per output, with a `source`
+  region in that output's device pixels and a `dest` region in the composed
+  image. When the two differ in size the consumer resamples. Ties keep the
+  first output; mirrored outputs are read once, preferring the primary.
+- Each output exposes two frame sizes: `upright_size` (rotation applied, what
+  the editor consumes) and `raw_size` (what the capture backend delivers, with
+  swapped axes at 90° and 270°). `Transform::upright_to_raw` maps between them.
 - X11 root coordinates are non-negative. Negative logical coordinates exist on
   Wayland and in the internal model; they are covered by unit tests.
 - Rotated outputs are transformed from their protocol transform before stitching.
