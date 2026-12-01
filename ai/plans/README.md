@@ -23,6 +23,14 @@ The timestamp uses local time and is sortable. Examples:
 - Keep the plan updated: status, measurements, decisions, deviations.
 - Link the next phase's plan when the current one is closed.
 - A phase is complete only when every acceptance criterion is checked.
+- A plan that reaches `Stato: completato` moves to [`completed/`](completed/)
+  with `git mv`, in the commit that closes it. Nothing here is ever deleted.
+
+## Completed phases
+
+[`completed/`](completed/) holds the closed plans. They are kept as a record of
+what was decided and measured — the bootstrap of the build image, the phase
+that first shipped capture and editing — and they are not updated afterwards.
 
 ## Template
 
@@ -64,4 +72,5 @@ The timestamp uses local time and is sortable. Examples:
 The `## Stato avanzamento` block is mandatory and comes first, before the
 metadata bullets. Its shape and rules are in `AGENTS.md`.
 
-The current plan is [2026-11-30_0048_fase-0-bootstrap.md](2026-11-30_0048_fase-0-bootstrap.md).
+The current plan is [2026-11-30_0147_fase-1-mvp-x11.md](2026-11-30_0147_fase-1-mvp-x11.md).
+Closed plans live in [`completed/`](completed/).

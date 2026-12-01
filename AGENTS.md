@@ -8,7 +8,8 @@ overlay over the frozen capture, never a Shell extension: see
 
 ## Start here
 
-- Read the newest plan in `ai/plans/`. Before starting a phase, create
+- Read the newest plan in `ai/plans/`; closed phases are archived in
+  `ai/plans/completed/`. Before starting a phase, create
   `ai/plans/YYYY-MM-DD_HHMM_<slug>.md`, commit it separately, and keep its
   progress block and status updated.
 - Ask before changing the app ID, the GTK/libadwaita floor, dependency pins,
@@ -54,7 +55,8 @@ Rules:
 - Keep it scannable: one row per step, no prose, no history. Detail belongs in
   the plan body.
 - When the phase closes, set `Stato: completato`, count every step, and leave the
-  table in place as a record.
+  table in place as a record. Move the file to `ai/plans/completed/` with
+  `git mv` in that same commit.
 
 ## Commands (Docker is the source of truth)
 
