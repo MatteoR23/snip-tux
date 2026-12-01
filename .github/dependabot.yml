@@ -1,0 +1,88 @@
+# Dependabot keeps the three things that can silently rot here up to date: the
+# Rust crates, the action versions in the workflows, and the base image of the
+# build container.
+#
+# Quiet by design: one grouped pull request per ecosystem, weekly, with a
+# cooldown so a fresh release has a few days to be yanked before it lands in a
+# branch. Nothing merges itself; a maintainer still reviews and runs
+# ./docker/run.sh test.
+#
+# The Rust group is where the pinned stack lives (gtk4/gdk4 0.10.3,
+# libadwaita 0.8.1, image 0.25.9, gtk4-layer-shell 0.7.1). AGENTS.md forbids
+# bumping those without a decision in the active plan, so a grouped PR that
+# touches them opens a discussion rather than a change to merge. CI catches
+# anything that breaks the GTK 4.18 / libadwaita 1.7 floor or Rust 1.85.1.
+
+version: 2
+
+updates:
+  - package-ecosystem: cargo
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Rome
+    # GitHub's own default is 3 days; five leaves room for a bad release to be
+    # pulled before it reaches a branch.
+    cooldown:
+      default-days: 5
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "chore(deps)"
+    labels:
+      - dependencies
+      - rust
+    groups:
+      # gtk4, gdk4, glib, gio and libadwaita are released in lockstep by
+      # gtk-rs and must move together.
+      gtk-rs:
+        patterns:
+          - gtk4*
+          - gdk4*
+          - glib
+          - gio
+          - libadwaita
+      rust:
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Rome
+    cooldown:
+      default-days: 5
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: "chore(ci)"
+    labels:
+      - dependencies
+      - github-actions
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # docker/Dockerfile pins debian:trixie by digest. Monthly, not weekly: a new
+  # base digest republishes the build image, verifies it and pins a new digest,
+  # which is a few hours of CI, and trixie moves constantly. Merging one of
+  # these means accepting a new toolchain for every developer.
+  - package-ecosystem: docker
+    directory: "/docker"
+    schedule:
+      interval: monthly
+      time: "06:00"
+      timezone: Europe/Rome
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 1
+    commit-message:
+      prefix: "chore(docker)"
+    labels:
+      - dependencies
+      - docker
+    groups:
+      container:
+        patterns: ["*"]
