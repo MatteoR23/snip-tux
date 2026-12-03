@@ -10,8 +10,9 @@ overlay over the frozen capture, never a Shell extension: see
 
 - Read the newest plan in `ai/plans/`; closed phases are archived in
   `ai/plans/completed/`. Before starting a phase, create
-  `ai/plans/YYYY-MM-DD_HHMM_<slug>.md`, commit it separately, and keep its
-  progress block and status updated.
+  `ai/plans/YYYY-MM-DD_HHMM_<slug>.md`, commit it separately, push it, and keep
+  its progress block and status updated. Then stop and wait for the author's
+  explicit ok: no implementation starts before that reply.
 - Ask before changing the app ID, the GTK/libadwaita floor, dependency pins,
   supported platforms, or packaging metadata.
 - Read `docs/architecture.md` and `docs/platform-support.md` before touching
@@ -44,6 +45,10 @@ Required shape:
 
 Rules:
 
+- A new or updated plan is committed, pushed and then parked. Writing the
+  plan is the last action of that turn: implementation starts only after the
+  author answers with an explicit ok. This applies to every plan, including
+  small ones.
 - `Stato` owns the phase state. Do not repeat it in the metadata bullets below;
   one field, one meaning.
 - Step states: `fatto`, `in corso`, `da fare`, `saltato`, `bloccato`. `saltato`
