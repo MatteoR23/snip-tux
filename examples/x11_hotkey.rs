@@ -25,6 +25,14 @@ fn main() -> anyhow::Result<()> {
     }
 
     drop(first);
+
+    // A dedicated key must be usable alone: no modifiers means mask 0, which
+    // is the case a user with a Print key configured relies on.
+    let print = snip_tux::hotkey::Hotkey::install("Print", || {})
+        .map_err(|error| anyhow::anyhow!("the bare Print key failed: {error:#}"))?;
+    println!("bare Print grabbed");
+    drop(print);
+
     println!("PASS");
     Ok(())
 }

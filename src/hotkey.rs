@@ -74,12 +74,6 @@ impl Accelerator {
         if rest.starts_with('<') {
             bail!("the key must be the last part of accelerator `{text}`");
         }
-        if modifiers.is_empty() {
-            // A bare key would steal it from every application; the plan only
-            // allows combinations.
-            bail!("accelerator `{text}` needs at least one modifier such as <Super>");
-        }
-
         let key = if rest.chars().count() == 1 {
             Key::Char(rest.chars().next().unwrap().to_ascii_lowercase())
         } else {
@@ -88,6 +82,15 @@ impl Accelerator {
                 .with_context(|| format!("unknown key `{rest}` in accelerator `{text}`"))?;
             Key::Named(key)
         };
+
+        if modifiers.is_empty() && !dedicated(key) {
+            // A bare letter would steal a key from every application. Dedicated
+            // keys such as Print have no other job, so they may stand alone.
+            bail!(
+                "accelerator `{text}` needs at least one modifier such as <Super>; \
+                 only dedicated keys (Print, Pause, ScrollLock) may be used alone"
+            );
+        }
 
         Ok(Self { modifiers, key })
     }
@@ -113,6 +116,11 @@ impl Accelerator {
     }
 }
 
+/// Keys that exist to trigger an action, so grabbing one steals nothing.
+fn dedicated(key: Key) -> bool {
+    matches!(key, Key::Named(name) if matches!(name, "print" | "pause" | "scrolllock"))
+}
+
 fn named_key(name: &str) -> Option<&'static str> {
     const KEYS: &[&str] = &[
         "space",
@@ -134,6 +142,7 @@ fn named_key(name: &str) -> Option<&'static str> {
         "right",
         "print",
         "pause",
+        "scrolllock",
         "f1",
         "f2",
         "f3",
@@ -169,6 +178,7 @@ fn named_keysym(name: &str) -> u32 {
         "right" => 0xff53,
         "print" => 0xff61,
         "pause" => 0xff13,
+        "scrolllock" => 0xff14,
         other if other.starts_with('f') => {
             let number: u32 = other[1..].parse().unwrap_or(1);
             0xffbe + number.saturating_sub(1)
@@ -428,6 +438,24 @@ mod tests {
     fn a_bare_key_is_rejected_because_it_would_be_stolen() {
         let error = Accelerator::parse("s").unwrap_err().to_string();
         assert!(error.contains("at least one modifier"), "{error}");
+    }
+
+    #[test]
+    fn a_bare_function_key_is_still_rejected() {
+        let error = Accelerator::parse("F5").unwrap_err().to_string();
+        assert!(error.contains("at least one modifier"), "{error}");
+    }
+
+    #[test]
+    fn dedicated_keys_may_be_used_alone() {
+        let parsed = Accelerator::parse("Print").unwrap();
+        assert!(parsed.modifiers.is_empty());
+        assert_eq!(parsed.key, Key::Named("print"));
+        assert_eq!(parsed.keysym(), 0xff61);
+        assert_eq!(parsed.modifier_masks(), 0);
+
+        assert!(Accelerator::parse("ScrollLock").is_ok());
+        assert!(Accelerator::parse("Pause").is_ok());
     }
 
     #[test]
