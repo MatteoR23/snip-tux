@@ -30,6 +30,12 @@ ENV DEBIAN_FRONTEND=noninteractive \
 #
 # gtk4-layer-shell is installed even though 0.1 is X11-only: the `wayland`
 # feature must stay compilable so it cannot rot between phases.
+#
+# OCR (0.2): `leptess` reaches tesseract through `tesseract-sys`, which runs
+# bindgen and therefore needs clang at build time. The tesseract and leptonica
+# runtime libraries are also installed for the test suite, and the two language
+# packs let the OCR test actually run instead of being skipped. None of this
+# ships in the package: the `.deb` declares the runtime libraries as Depends.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         build-essential \
@@ -40,6 +46,13 @@ RUN apt-get update \
         libgtk-4-dev \
         libadwaita-1-dev \
         libgtk4-layer-shell-dev \
+        clang \
+        libclang-dev \
+        libtesseract-dev \
+        libleptonica-dev \
+        tesseract-ocr \
+        tesseract-ocr-eng \
+        tesseract-ocr-ita \
         xvfb \
         xauth \
         x11-xserver-utils \

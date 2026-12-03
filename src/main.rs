@@ -11,6 +11,7 @@ use std::time::Duration;
 use clap::{Parser, ValueEnum};
 use snip_tux::app;
 use snip_tux::config::{CaptureMode as ConfigCaptureMode, Config};
+use snip_tux::editor::ocr;
 
 const UNSUPPORTED_EXIT_CODE: u8 = 3;
 
@@ -136,6 +137,12 @@ fn doctor(config_path: &Path) -> ExitCode {
                 config.save.format,
                 config.save.jpeg_quality
             );
+            report_ocr(&config);
+            println!(
+                "hotkey: enabled={} accelerator={}",
+                config.hotkey.enabled, config.hotkey.accelerator
+            );
+            println!("tray: enabled={}", config.tray.enabled);
         }
         Err(error) => {
             println!("config: {} (error)", config_path.display());
@@ -152,6 +159,30 @@ fn doctor(config_path: &Path) -> ExitCode {
     }
 
     ExitCode::SUCCESS
+}
+
+fn report_ocr(config: &Config) {
+    let language = &config.ocr.language;
+    match ocr::tessdata_dir() {
+        Some(directory) => {
+            let installed = ocr::installed_languages(&directory);
+            let missing = ocr::missing_languages(&directory, language);
+            println!(
+                "ocr: language={language} tessdata={} installed=[{}]",
+                directory.display(),
+                installed.join(" ")
+            );
+            if !missing.is_empty() {
+                println!("ocr: missing languages: {}", missing.join(" "));
+            }
+        }
+        None => {
+            println!(
+                "ocr: language={language} tessdata=missing \
+                 (install tesseract-ocr and the language packs)"
+            );
+        }
+    }
 }
 
 fn init_tracing() {

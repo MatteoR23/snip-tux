@@ -3,6 +3,7 @@
 pub mod annotations;
 pub mod document;
 pub mod export;
+pub mod ocr;
 pub mod render;
 pub mod view;
 pub mod window;

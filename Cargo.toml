@@ -1,6 +1,6 @@
 [package]
 name = "snip-tux"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.85"
 license = "GPL-3.0-or-later"
@@ -33,6 +33,7 @@ gio = "0.21"
 glib = "0.21"
 gtk4 = { version = "0.10.3", default-features = false, features = ["v4_18"] }
 image = "=0.25.9"
+leptess = "=0.14.0"
 libadwaita = { version = "0.8.1", default-features = false, features = ["v1_7", "gtk_v4_18"] }
 serde = { version = "1", features = ["derive"] }
 tempfile = "3"
@@ -104,7 +105,8 @@ copyright = "2026, MatteoR91 <matteorosada@gmail.com>"
 license-file = ["LICENSE"]
 section = "graphics"
 priority = "optional"
-depends = "libgtk-4-1 (>= 4.18), libadwaita-1-0 (>= 1.7), libc6 (>= 2.41)"
+depends = "libgtk-4-1 (>= 4.18), libadwaita-1-0 (>= 1.7), libc6 (>= 2.41), libtesseract5 (>= 5.3), libleptonica6"
+recommends = "tesseract-ocr-eng, tesseract-ocr-ita"
 extended-description = """
 Snip Tux is a native screenshot tool for Linux with a workflow inspired by
 the Windows 11 Snipping Tool. A capture starts immediately, in rectangle,
@@ -116,10 +118,10 @@ Captures open an editor with crop, pen, highlighter, eraser, ruler,
 undo/redo and fit/100% zoom, then go to the clipboard or to disk as PNG,
 JPEG or WebP.
 
-Support starts with X11. OCR, the global shortcut and the tray icon are not
-part of this release. Wayland is planned: KDE and wlroots through
-layer-shell, GNOME through the screenshot portal. GNOME Shell extensions
-are never used.
+Support starts with X11. OCR reads text from the capture, a global shortcut
+starts a capture, and the tray icon keeps the application ready in the
+background. Wayland is planned: KDE and wlroots through layer-shell, GNOME
+through the screenshot portal. GNOME Shell extensions are never used.
 """
 assets = [
     ["target/release/snip-tux", "usr/bin/", "755"],

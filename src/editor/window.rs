@@ -9,12 +9,18 @@
 //! The window owns no state of its own beyond widgets: every edit goes through
 //! [`view::Preview`], so the model stays testable without a display.
 
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::Duration;
+
 use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 
 use super::Document;
+use super::ocr;
 use super::view::Preview;
+use crate::clipboard;
 use crate::config::{Config, Tool, Zoom};
 use crate::ui;
 
@@ -120,7 +126,9 @@ pub fn open(
 
     let reset_crop = menu_item("Reset crop");
     let clear_annotations = menu_item("Clear annotations");
+    let extract_text = menu_item("Extract text");
     tools.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
+    menu_box.append(&extract_text);
     menu_box.append(&reset_crop);
     menu_box.append(&clear_annotations);
 
@@ -194,6 +202,52 @@ pub fn open(
             } else {
                 toast("Nothing to clear".to_owned());
             }
+        });
+    }
+    {
+        let preview = preview.clone();
+        let toast = toast.clone();
+        let popover = popover.clone();
+        let language = config.ocr.language.clone();
+        let running = Rc::new(Cell::new(false));
+        extract_text.connect_clicked(move |_| {
+            popover.popdown();
+            if running.replace(true) {
+                return;
+            }
+
+            let toast = toast.clone();
+            let running = Rc::clone(&running);
+            toast("Reading text…".to_owned());
+            // Annotations are part of what the user sees, so they are part of
+            // what OCR reads: a highlighted area must not change the pixels.
+            let receiver = ocr::spawn(preview.rendered(), language.clone());
+            glib::timeout_add_local(Duration::from_millis(40), move || {
+                match receiver.try_recv() {
+                    Ok(Ok(text)) if text.is_empty() => {
+                        running.set(false);
+                        toast("No text found".to_owned());
+                        glib::ControlFlow::Break
+                    }
+                    Ok(Ok(text)) => {
+                        running.set(false);
+                        clipboard::copy_text(&text);
+                        toast("Text copied to the clipboard".to_owned());
+                        glib::ControlFlow::Break
+                    }
+                    Ok(Err(error)) => {
+                        running.set(false);
+                        toast(format!("OCR failed: {error:#}"));
+                        glib::ControlFlow::Break
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        running.set(false);
+                        toast("OCR stopped unexpectedly".to_owned());
+                        glib::ControlFlow::Break
+                    }
+                }
+            });
         });
     }
     {
