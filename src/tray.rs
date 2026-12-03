@@ -34,10 +34,6 @@ const MENU_QUIT: i32 = 2;
 /// The interfaces the app exports. Kept together so the node is parsed once.
 const TRAY_XML: &str = r#"<node>
   <interface name="org.kde.StatusNotifierItem">
-    <method name="ContextMenu">
-      <arg name="x" type="i" direction="in"/>
-      <arg name="y" type="i" direction="in"/>
-    </method>
     <method name="Activate">
       <arg name="x" type="i" direction="in"/>
       <arg name="y" type="i" direction="in"/>
