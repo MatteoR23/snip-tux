@@ -3,7 +3,14 @@ name: CI
 on:
   push:
     branches: [main]
+    # A documentation-only push cannot change the binary, the assets or the
+    # tests. A push that mixes .md with code still runs: paths-ignore applies
+    # only when every changed file matches.
+    paths-ignore:
+      - "**/*.md"
   pull_request:
+    paths-ignore:
+      - "**/*.md"
   workflow_dispatch:
 
 permissions:

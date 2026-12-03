@@ -32,6 +32,12 @@ The timestamp uses local time and is sortable. Examples:
 what was decided and measured — the bootstrap of the build image, the phase
 that first shipped capture and editing — and they are not updated afterwards.
 
+## CI
+
+A push that only changes `.md` files does not run the test workflow: the plan
+and the release notes cannot break the build. A push that mixes documentation
+with code still runs the whole suite.
+
 ## Template
 
 ```markdown
