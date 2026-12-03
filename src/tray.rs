@@ -433,31 +433,35 @@ fn icon_pixmap() -> Vec<(i32, i32, Vec<u8>)> {
     else {
         return Vec::new();
     };
-    let Ok(cr) = gtk4::cairo::Context::new(&surface) else {
-        return Vec::new();
-    };
+    // The context must be gone before the pixels are read: cairo only
+    // guarantees the image data after the drawing is finished.
+    {
+        let Ok(cr) = gtk4::cairo::Context::new(&surface) else {
+            return Vec::new();
+        };
 
-    // The accent blue of the app icon, with the same white selection glyph the
-    // overlay uses, so the tray reads at 16px too.
-    cr.set_source_rgba(0.0, 0.471, 0.831, 1.0);
-    rounded_rectangle(
-        &cr,
-        1.0,
-        1.0,
-        f64::from(SIZE) - 2.0,
-        f64::from(SIZE) - 2.0,
-        6.0,
-    );
-    let _ = cr.fill();
+        // The accent blue of the app icon, with the same white selection glyph
+        // the overlay uses, so the tray reads at 16px too.
+        cr.set_source_rgba(0.0, 0.471, 0.831, 1.0);
+        rounded_rectangle(
+            &cr,
+            1.0,
+            1.0,
+            f64::from(SIZE) - 2.0,
+            f64::from(SIZE) - 2.0,
+            6.0,
+        );
+        let _ = cr.fill();
 
-    ui::icons::paint(
-        ui::icons::Icon::Crop,
-        &cr,
-        6.0,
-        6.0,
-        20.0,
-        (1.0, 1.0, 1.0, 0.95),
-    );
+        ui::icons::paint(
+            ui::icons::Icon::Crop,
+            &cr,
+            6.0,
+            6.0,
+            20.0,
+            (1.0, 1.0, 1.0, 0.95),
+        );
+    }
 
     surface.flush();
     let stride = surface.stride() as usize;
@@ -564,12 +568,15 @@ mod tests {
     #[test]
     fn the_icon_pixmap_has_the_expected_shape() {
         let pixmap = icon_pixmap();
-        // Drawing needs a display-less cairo surface, which is available
-        // everywhere; if it ever is not, the empty list is still acceptable to
-        // a host that uses IconName.
-        if let Some((width, height, bytes)) = pixmap.first() {
-            assert_eq!((*width, *height), (32, 32));
-            assert_eq!(bytes.len(), 32 * 32 * 4);
-        }
+        // A host that gets no pixmap shows a blank slot, so an empty list is a
+        // failure, not a fallback.
+        assert_eq!(pixmap.len(), 1, "the tray icon must carry a pixmap");
+        let (width, height, bytes) = &pixmap[0];
+        assert_eq!((*width, *height), (32, 32));
+        assert_eq!(bytes.len(), 32 * 32 * 4);
+
+        // The glyph must be visible: at least one pixel with alpha.
+        let opaque = bytes.chunks_exact(4).filter(|pixel| pixel[0] > 0).count();
+        assert!(opaque > 0, "the pixmap is fully transparent");
     }
 }
