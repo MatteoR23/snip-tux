@@ -49,6 +49,8 @@ pub fn open(
         .default_height(720)
         .build();
 
+    ui::apply_window_icon(&window);
+
     let header = adw::HeaderBar::new();
     let title = adw::WindowTitle::new(
         "Snip Tux",

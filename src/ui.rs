@@ -10,6 +10,131 @@ use gtk4::prelude::*;
 
 pub mod icons;
 
+use gtk4::cairo::{Context, Format, ImageSurface};
+
+/// Draw the application mark: the accent square with the crop glyph.
+///
+/// The same image feeds the tray pixmap and the window icon. Both need a
+/// concrete image because a development run has no icon theme entry, and a
+/// window without `_NET_WM_ICON` shows a generic symbol in the taskbar.
+pub fn app_icon(size: i32) -> Option<image::RgbaImage> {
+    let mut surface = ImageSurface::create(Format::ARgb32, size, size).ok()?;
+    {
+        let cr = Context::new(&surface).ok()?;
+        cr.set_source_rgba(0.0, 0.471, 0.831, 1.0);
+        rounded_rectangle(
+            &cr,
+            1.0,
+            1.0,
+            f64::from(size) - 2.0,
+            f64::from(size) - 2.0,
+            f64::from(size) * 0.19,
+        );
+        let _ = cr.fill();
+
+        let pad = f64::from(size) * 0.19;
+        icons::paint(
+            icons::Icon::Crop,
+            &cr,
+            pad,
+            pad,
+            f64::from(size) - pad * 2.0,
+            (1.0, 1.0, 1.0, 0.95),
+        );
+    }
+
+    surface.flush();
+    let stride = surface.stride() as usize;
+    let data = surface.data().ok()?;
+
+    let mut image = image::RgbaImage::new(size as u32, size as u32);
+    for y in 0..size as usize {
+        for x in 0..size as usize {
+            let offset = y * stride + x * 4;
+            let pixel = u32::from_ne_bytes([
+                data[offset],
+                data[offset + 1],
+                data[offset + 2],
+                data[offset + 3],
+            ]);
+            let alpha = (pixel >> 24) as u8;
+            // Cairo stores premultiplied ARGB; `RgbaImage` is straight alpha.
+            let channel = |value: u32| -> u8 {
+                if alpha == 0 {
+                    0
+                } else {
+                    ((value * 255 + u32::from(alpha) / 2) / u32::from(alpha)).min(255) as u8
+                }
+            };
+            image.put_pixel(
+                x as u32,
+                y as u32,
+                image::Rgba([
+                    channel((pixel >> 16) & 0xff),
+                    channel((pixel >> 8) & 0xff),
+                    channel(pixel & 0xff),
+                    alpha,
+                ]),
+            );
+        }
+    }
+    Some(image)
+}
+
+/// The application icon as a GDK texture, ready for `Toplevel::set_icon_list`.
+pub fn app_icon_texture(size: i32) -> Option<gdk4::Texture> {
+    let image = app_icon(size)?;
+    let (width, height) = image.dimensions();
+    Some(
+        gdk4::MemoryTexture::new(
+            width as i32,
+            height as i32,
+            gdk4::MemoryFormat::R8g8b8a8,
+            &glib::Bytes::from(image.as_raw().as_slice()),
+            width as usize * 4,
+        )
+        .upcast(),
+    )
+}
+
+/// Give a window the application icon.
+///
+/// GTK4 has no per-window icon on Wayland, but on X11 this sets
+/// `_NET_WM_ICON`, which is what panels and taskbars read. Without it the
+/// window shows up with a generic fallback symbol.
+pub fn apply_window_icon<W: IsA<gtk4::Window>>(window: &W) {
+    let Some(texture) = app_icon_texture(32).map(std::cell::RefCell::new) else {
+        return;
+    };
+    window
+        .upcast_ref::<gtk4::Window>()
+        .connect_realize(move |window| {
+            let Some(surface) = window.surface() else {
+                return;
+            };
+            if let Some(toplevel) = surface.downcast_ref::<gdk4::Toplevel>() {
+                toplevel.set_icon_list(&[texture.borrow().clone()]);
+            }
+        });
+}
+
+fn rounded_rectangle(cr: &Context, x: f64, y: f64, width: f64, height: f64, radius: f64) {
+    use std::f64::consts::{FRAC_PI_2, PI};
+
+    cr.new_sub_path();
+    cr.arc(x + width - radius, y + radius, radius, -FRAC_PI_2, 0.0);
+    cr.arc(
+        x + width - radius,
+        y + height - radius,
+        radius,
+        0.0,
+        FRAC_PI_2,
+    );
+    cr.arc(x + radius, y + height - radius, radius, FRAC_PI_2, PI);
+    cr.arc(x + radius, y + radius, radius, PI, 1.5 * PI);
+    cr.close_path();
+}
+
 /// Size label and hint pill drawn over the frozen screenshot.
 pub const OVERLAY_LABEL_CLASS: &str = "snip-overlay-label";
 

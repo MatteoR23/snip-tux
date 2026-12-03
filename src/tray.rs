@@ -151,7 +151,7 @@ where
                 "Id" => "snip-tux".to_variant(),
                 "Title" => "Snip Tux".to_variant(),
                 "Status" => "Active".to_variant(),
-                "IconName" => "io.github.MatteoR23.SnipTux".to_variant(),
+                "IconName" => icon_name().to_variant(),
                 "IconPixmap" => icon_pixmap().to_variant(),
                 "ItemIsMenu" => false.to_variant(),
                 "Menu" => glib::variant::ObjectPath::try_from(MENU_PATH)
@@ -350,6 +350,23 @@ fn layout(autostart_enabled: bool) -> glib::Variant {
         .expect("the tray layout literal is well formed")
 }
 
+/// The themed icon name, when the theme can actually resolve it.
+///
+/// Hosts prefer `IconName` over the pixmap, and an unknown name leaves them
+/// with a placeholder instead of the icon we drew. In a development build the
+/// application icon is not installed, so the name is empty and the pixmap wins.
+fn icon_name() -> String {
+    const NAME: &str = "io.github.MatteoR23.SnipTux";
+    let Some(display) = gdk4::Display::default() else {
+        return String::new();
+    };
+    if gtk4::IconTheme::for_display(&display).has_icon(NAME) {
+        NAME.to_owned()
+    } else {
+        String::new()
+    }
+}
+
 fn item_properties(id: i32, autostart_enabled: bool) -> Option<VariantDict> {
     let dict = VariantDict::new(None);
     match id {
@@ -426,105 +443,21 @@ fn toggle_autostart(
 /// image, and drawing it keeps the pixel source in one place with the rest of
 /// the icon set.
 fn icon_pixmap() -> Vec<(i32, i32, Vec<u8>)> {
-    const SIZE: i32 = 32;
-
-    let Ok(mut surface) =
-        gtk4::cairo::ImageSurface::create(gtk4::cairo::Format::ARgb32, SIZE, SIZE)
-    else {
+    let Some(image) = ui::app_icon(32) else {
         return Vec::new();
     };
-    // The context must be gone before the pixels are read: cairo only
-    // guarantees the image data after the drawing is finished.
-    {
-        let Ok(cr) = gtk4::cairo::Context::new(&surface) else {
-            return Vec::new();
-        };
+    let (width, height) = image.dimensions();
 
-        // The accent blue of the app icon, with the same white selection glyph
-        // the overlay uses, so the tray reads at 16px too.
-        cr.set_source_rgba(0.0, 0.471, 0.831, 1.0);
-        rounded_rectangle(
-            &cr,
-            1.0,
-            1.0,
-            f64::from(SIZE) - 2.0,
-            f64::from(SIZE) - 2.0,
-            6.0,
-        );
-        let _ = cr.fill();
-
-        ui::icons::paint(
-            ui::icons::Icon::Crop,
-            &cr,
-            6.0,
-            6.0,
-            20.0,
-            (1.0, 1.0, 1.0, 0.95),
-        );
+    // The D-Bus pixmap is big-endian ARGB, one byte per channel.
+    let mut pixels = Vec::with_capacity(image.as_raw().len());
+    for pixel in image.pixels() {
+        pixels.push(pixel[3]);
+        pixels.push(pixel[0]);
+        pixels.push(pixel[1]);
+        pixels.push(pixel[2]);
     }
 
-    surface.flush();
-    let stride = surface.stride() as usize;
-    let Ok(data) = surface.data() else {
-        return Vec::new();
-    };
-
-    let mut pixels = Vec::with_capacity((SIZE * SIZE * 4) as usize);
-    for y in 0..SIZE as usize {
-        for x in 0..SIZE as usize {
-            let offset = y * stride + x * 4;
-            // Cairo stores ARGB32 in native byte order. The D-Bus pixmap is
-            // big-endian ARGB, one byte per channel.
-            let pixel = u32::from_ne_bytes([
-                data[offset],
-                data[offset + 1],
-                data[offset + 2],
-                data[offset + 3],
-            ]);
-            pixels.push((pixel >> 24) as u8);
-            pixels.push((pixel >> 16) as u8);
-            pixels.push((pixel >> 8) as u8);
-            pixels.push(pixel as u8);
-        }
-    }
-
-    vec![(SIZE, SIZE, pixels)]
-}
-
-fn rounded_rectangle(
-    cr: &gtk4::cairo::Context,
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
-    radius: f64,
-) {
-    use std::f64::consts::FRAC_PI_2;
-
-    cr.new_sub_path();
-    cr.arc(x + width - radius, y + radius, radius, -FRAC_PI_2, 0.0);
-    cr.arc(
-        x + width - radius,
-        y + height - radius,
-        radius,
-        0.0,
-        FRAC_PI_2,
-    );
-    cr.arc(
-        x + radius,
-        y + height - radius,
-        radius,
-        FRAC_PI_2,
-        std::f64::consts::PI,
-    );
-    cr.arc(
-        x + radius,
-        y + radius,
-        radius,
-        std::f64::consts::PI,
-        1.5 * std::f64::consts::PI,
-    );
-    cr.close_path();
+    vec![(width as i32, height as i32, pixels)]
 }
 
 #[cfg(test)]

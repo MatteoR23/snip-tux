@@ -418,6 +418,7 @@ fn show_error(application: &adw::Application, message: &str) {
 
     toolbar_view.set_content(Some(&box_));
     window.set_content(Some(&toolbar_view));
+    ui::apply_window_icon(&window);
     window.present();
 }
 
