@@ -4,10 +4,10 @@
 
 | Environment | Capture | Overlay | Window mode | Status |
 |---|---|---|---|---|
-| X11: XFCE, KDE X11, i3, GNOME Xorg, ... | `XGetImage` + XShm | full-desktop canvas | EWMH | 0.1 target |
-| KDE Plasma 6 Wayland, native package | KWin `ScreenShot2` | layer-shell | KWin `queryWindowInfo` + `CaptureWindow` | 0.2 |
-| wlroots: sway, Hyprland, labwc, river, wayfire; niri | `ext-image-copy-capture` / `wlr-screencopy` | layer-shell | IPC where available, else rectangle | 0.2 |
-| Flatpak on KDE / wlroots | portal screenshot | layer-shell | not available (sandbox) | 0.2 |
+| X11: XFCE, KDE X11, i3, GNOME Xorg, ... | `XGetImage` + XShm | full-desktop canvas | EWMH | supported since 0.1 |
+| KDE Plasma 6 Wayland, native package | KWin `ScreenShot2` | layer-shell | KWin `queryWindowInfo` + `CaptureWindow` | after 0.2 |
+| wlroots: sway, Hyprland, labwc, river, wayfire; niri | `ext-image-copy-capture` / `wlr-screencopy` | layer-shell | IPC where available, else rectangle | after 0.2 |
+| Flatpak on KDE / wlroots | portal screenshot | layer-shell | not available (sandbox) | after 0.2 |
 | Other Wayland without layer-shell | portal screenshot | none | none | degraded: fullscreen + editor crop |
 | **GNOME Wayland** | blocked | blocked | blocked | **unsupported, exit 3** |
 | GNOME Xorg | `XGetImage` | full-desktop canvas | EWMH | works via the X11 backend |
@@ -42,7 +42,15 @@ Detection uses `XDG_SESSION_TYPE`/`WAYLAND_DISPLAY` plus
 - **Portal**: the v3 `target` option (area/window) is not implemented by current
   GNOME/KDE backends, so it is not used for selection.
 - **Clipboard on X11**: the application must stay alive to own the selection
-  unless a clipboard manager is running. The resident/tray mode covers this.
+  unless a clipboard manager is running. With `tray.enabled` or
+  `hotkey.enabled` the process stays resident, so the selection survives the
+  editor.
+- **Global shortcut and tray are X11-only in 0.2**: `XGrabKey` and
+  StatusNotifierItem have no Wayland equivalent without the `GlobalShortcuts`
+  portal and a tray host. The Wayland phase revisits both.
+- **OCR needs tessdata**: the `.deb` depends on the tesseract runtime and
+  recommends the English and Italian language packs. `--doctor` reports the
+  tessdata directory and the missing languages.
 
 ## Minimum versions
 

@@ -125,14 +125,18 @@ src/
 ├── capture/       pixel sources (x11, wayland, kwin, portal)
 ├── windows/       window geometry providers
 ├── overlay/       selection state, hint bar, rendering
-├── editor/        document, tools, export, OCR
+│   ├── canvas.rs  state, drawing, gestures; no window-system code
+│   └── place/     where the canvas window goes (x11 now, fullscreen on Wayland)
+├── editor/        document, tools, export, OCR (leptess)
 ├── clipboard.rs   image/text clipboard
-├── hotkey.rs      GlobalShortcuts portal + X11 fallback
-└── tray.rs        StatusNotifierItem
+├── hotkey.rs      X11 XGrabKey; GlobalShortcuts on Wayland later
+└── tray.rs        StatusNotifierItem + DBusMenu over gio
 ```
 
-The skeleton in this phase creates the module boundaries; implementations land
-in the phase that needs them.
+The overlay split is deliberate: the canvas only knows the frozen frame and the
+selection state machine, and a `Placement` owns the window. X11 makes the canvas
+one override-redirect window over the virtual desktop; the Wayland phase will
+reuse the same canvas in a fullscreen window.
 
 ## Version pinning
 
@@ -145,5 +149,6 @@ in the phase that needs them.
 | libadwaita crate | 0.8.1 | pairs with gtk4 0.10 |
 | gtk4-layer-shell crate | 0.7.1 | pairs with gtk4 0.10 |
 | image crate | 0.25.9 | 0.25.10 requires Rust 1.88 |
+| leptess | 0.14.0 | tesseract 5 through `tesseract-sys`; needs clang at build time |
 
 Do not bump these without a recorded decision in the active plan.

@@ -53,8 +53,8 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
-  # Best effort: 0.1 is verified on amd64, and a missing or queued arm64 runner
-  # must not block the release.
+  # Best effort: releases are verified on amd64, and a missing or queued arm64
+  # runner must not block the release.
   packages-arm64:
     name: packages / arm64
     runs-on: ubuntu-24.04-arm

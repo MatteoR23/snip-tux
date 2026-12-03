@@ -3,8 +3,8 @@
 A lightweight, native Linux screenshot tool inspired by the Windows 11 Snipping Tool.
 Written in Rust with GTK4 and libadwaita.
 
-> **Status: early development.** The repository is in the bootstrap phase.
-> The 0.1 release targets X11. Wayland support is planned for 0.2.
+> **Status: early development.** 0.2 is the second X11 release: OCR, the
+> global shortcut and the tray icon are in. Wayland is next.
 
 ## Why
 
@@ -18,10 +18,10 @@ binary and no Electron, Qt, or Python runtime.
 
 | Environment | Status |
 |---|---|
-| X11 (XFCE, KDE X11, i3, GNOME Xorg, ...) | Target for 0.1 |
-| KDE Plasma 6 Wayland (native package) | Planned for 0.2 |
-| wlroots / niri (sway, Hyprland, labwc, river, wayfire) | Planned for 0.2 |
-| Flatpak on KDE / wlroots | Planned for 0.2 (rectangle and fullscreen only) |
+| X11 (XFCE, KDE X11, i3, GNOME Xorg, ...) | Supported (0.2) |
+| KDE Plasma 6 Wayland (native package) | Planned after 0.2 |
+| wlroots / niri (sway, Hyprland, labwc, river, wayfire) | Planned after 0.2 |
+| Flatpak on KDE / wlroots | Planned (rectangle and fullscreen only) |
 | GNOME Wayland | **Not supported** |
 | Other Wayland without layer-shell | Degraded (fullscreen + editor crop) |
 
@@ -30,21 +30,21 @@ applications to capture the screen and draw an overlay. The application detects
 this environment and exits with a clear message and exit code `3` instead of
 silently failing. See [docs/platform-support.md](docs/platform-support.md).
 
-## Target feature set for 0.1
+## Features in 0.2
 
-- Rectangle, window, and fullscreen capture on X11
+- Rectangle, window, fullscreen, and freeform capture on X11
 - Multi-monitor virtual desktop, including mixed DPI and rotated outputs
-- Frozen-screen overlay with crosshair, size label, and magnifier
+- Frozen-screen overlay with crosshair, size label, and a floating mode bar
 - Capture delay (3 / 5 / 10 seconds)
 - Automatic copy to clipboard and optional save
-- Minimal editor: preview, crop, copy, save as PNG / JPEG / WebP
+- Editor: preview, crop, pen, highlighter, eraser, ruler, undo/redo, fit or 1:1
+  zoom
+- OCR from the editor, copied straight to the clipboard
+- Global shortcut and StatusNotifierItem tray icon on X11
 - `config.toml` in `~/.config/snip-tux/` (no GSettings, no dconf)
 - CLI flags for scripting and desktop shortcuts
 
-Rectangle, window, fullscreen, and freeform capture work today, with an editor
-that has crop, pen, highlighter, eraser, ruler, undo/redo, and 1:1 or fit zoom.
-Later releases add OCR, the global shortcut and tray icon, and Wayland
-backends.
+Wayland backends are the next phase.
 
 ## Requirements
 

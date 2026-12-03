@@ -21,12 +21,13 @@
       <li>Capture delay and automatic clipboard copy</li>
       <li>Editor with crop, pen, highlighter, eraser, ruler, and undo/redo</li>
       <li>Save to PNG, JPEG, or WebP with a configurable name template</li>
+      <li>OCR from the editor, copied straight to the clipboard</li>
+      <li>Global shortcut and tray icon for a resident capture tool</li>
     </ul>
     <p>
-      Support starts with X11. OCR, the global shortcut, and the tray icon are
-      not part of this release. Wayland is planned: KDE and wlroots through
-      layer-shell, GNOME through the screenshot portal. GNOME Shell extensions
-      are never used.
+      Support starts with X11; the shortcut and the tray icon are X11-only.
+      Wayland is planned: KDE and wlroots through layer-shell, GNOME through the
+      screenshot portal. GNOME Shell extensions are never used.
     </p>
   </description>
 
@@ -45,6 +46,15 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.2.0" date="2026-12-03" type="development">
+      <description>
+        <p>Second development release: OCR, global shortcut, and tray icon.</p>
+        <p>The editor can read the text in a capture and copy it to the
+        clipboard. A global shortcut starts a capture from anywhere on X11 and
+        a StatusNotifierItem tray icon keeps the application resident, with
+        the same capture flow as a normal launch.</p>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-01" type="development">
       <description>
         <p>First development release: X11 capture and editing.</p>
