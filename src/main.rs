@@ -62,6 +62,13 @@ struct Cli {
     #[arg(long)]
     no_resident: bool,
 
+    /// Start in the background without capturing.
+    ///
+    /// This is what the autostart entry runs: the tray and the shortcut come
+    /// up, and the first hotkey press starts a capture.
+    #[arg(long)]
+    resident: bool,
+
     /// Use an alternative configuration file.
     #[arg(long, value_name = "PATH")]
     config: Option<PathBuf>,
@@ -145,6 +152,7 @@ fn doctor(config_path: &Path) -> ExitCode {
                 config.save.jpeg_quality
             );
             report_ocr(&config);
+            report_autostart();
             println!(
                 "hotkey: enabled={} accelerator={}",
                 config.hotkey.enabled, config.hotkey.accelerator
@@ -189,6 +197,21 @@ fn report_ocr(config: &Config) {
                  (install tesseract-ocr and the language packs)"
             );
         }
+    }
+}
+
+fn report_autostart() {
+    match snip_tux::autostart::path() {
+        Some(path) => println!(
+            "autostart: {} ({})",
+            path.display(),
+            if snip_tux::autostart::is_enabled() {
+                "enabled"
+            } else {
+                "disabled"
+            }
+        ),
+        None => println!("autostart: unknown (no XDG_CONFIG_HOME or HOME)"),
     }
 }
 
@@ -244,6 +267,7 @@ fn main() -> ExitCode {
         delay: Duration::from_secs(cli.delay),
         open_editor: !cli.no_editor,
         resident: !cli.no_resident,
+        resident_only: cli.resident,
         config_path,
     };
 

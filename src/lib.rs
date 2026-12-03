@@ -5,6 +5,7 @@
 //! and configuration logic live here so they can be tested without a display.
 
 pub mod app;
+pub mod autostart;
 pub mod capture;
 pub mod clipboard;
 pub mod config;

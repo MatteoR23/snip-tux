@@ -20,6 +20,7 @@ use anyhow::{Context, Result};
 use glib::VariantDict;
 use glib::variant::ToVariant;
 
+use crate::autostart;
 use crate::ui;
 
 const ITEM_PATH: &str = "/StatusNotifierItem";
@@ -30,6 +31,7 @@ const WATCHER_PATH: &str = "/StatusNotifierWatcher";
 /// Menu item ids, shared by the menu layout and the event handler.
 const MENU_CAPTURE: i32 = 1;
 const MENU_QUIT: i32 = 2;
+const MENU_AUTOSTART: i32 = 3;
 
 /// The interfaces the app exports. Kept together so the node is parsed once.
 const TRAY_XML: &str = r#"<node>
@@ -130,6 +132,7 @@ where
     let capture: Rc<dyn Fn()> = Rc::new(capture);
     let quit: Rc<dyn Fn()> = Rc::new(quit);
     let revision = Rc::new(Cell::new(1u32));
+    let autostart_enabled = Rc::new(Cell::new(autostart::is_enabled()));
 
     let item_registration = {
         let capture = Rc::clone(&capture);
@@ -165,6 +168,7 @@ where
         let revision = Rc::clone(&revision);
         let capture = Rc::clone(&capture);
         let quit = Rc::clone(&quit);
+        let autostart_enabled = Rc::clone(&autostart_enabled);
         connection
             .register_object(MENU_PATH, &menu_interface)
             .method_call(
@@ -175,7 +179,7 @@ where
                             // variant would box it and break the signature.
                             let reply = glib::Variant::tuple_from_iter([
                                 revision.get().to_variant(),
-                                layout(),
+                                layout(autostart_enabled.get()),
                             ]);
                             invocation.return_value(Some(&reply));
                         }
@@ -187,7 +191,7 @@ where
                             let groups: Vec<glib::Variant> = ids
                                 .into_iter()
                                 .filter_map(|id| {
-                                    item_properties(id).map(|properties| {
+                                    item_properties(id, autostart_enabled.get()).map(|properties| {
                                         glib::Variant::tuple_from_iter([
                                             id.to_variant(),
                                             properties.end(),
@@ -205,7 +209,8 @@ where
                         "GetProperty" => {
                             let (id, name) =
                                 params.get::<(i32, String)>().unwrap_or((0, String::new()));
-                            let value = property(id, &name).unwrap_or_else(|| ().to_variant());
+                            let value = property(id, &name, autostart_enabled.get())
+                                .unwrap_or_else(|| ().to_variant());
                             // The out argument is `v`, so the value is boxed.
                             let reply = glib::Variant::tuple_from_iter([value.to_variant()]);
                             invocation.return_value(Some(&reply));
@@ -218,6 +223,9 @@ where
                                     match id {
                                         MENU_CAPTURE => capture(),
                                         MENU_QUIT => quit(),
+                                        MENU_AUTOSTART => {
+                                            toggle_autostart(&autostart_enabled, &revision, &conn);
+                                        }
                                         _ => {}
                                     }
                                 }
@@ -226,7 +234,6 @@ where
                         }
                         _ => invocation.return_value(None),
                     }
-                    let _ = conn;
                 },
             )
             .property(|_conn, _sender, _path, _iface, name| match name {
@@ -329,17 +336,21 @@ fn register(connection: &gio::DBusConnection, path: Option<&str>) {
 /// The layout reply is `(ia{sv}av)`: one nested struct per item. `av` children
 /// cannot be built with `Variant::array_from_iter` without an intermediate
 /// variant per element, so the text form keeps it readable.
-fn layout() -> glib::Variant {
-    let text = "(0, {'children-display': <'submenu'>}, @av [\
-        <(1, @a{sv} {'label': <'Capture'>, 'enabled': <true>, 'visible': <true>, 'type': <'standard'>}, @av [])>, \
-        <(2, @a{sv} {'label': <'Quit'>, 'enabled': <true>, 'visible': <true>, 'type': <'standard'>}, @av [])>\
-    ])";
+fn layout(autostart_enabled: bool) -> glib::Variant {
+    let toggle = u8::from(autostart_enabled);
+    let text = format!(
+        "(0, {{'children-display': <'submenu'>}}, @av [\
+        <(1, @a{{sv}} {{'label': <'Capture'>, 'enabled': <true>, 'visible': <true>, 'type': <'standard'>}}, @av [])>, \
+        <(2, @a{{sv}} {{'label': <'Quit'>, 'enabled': <true>, 'visible': <true>, 'type': <'standard'>}}, @av [])>, \
+        <(3, @a{{sv}} {{'label': <'Start at login'>, 'enabled': <true>, 'visible': <true>, 'type': <'checkmark'>, 'toggle-type': <'checkmark'>, 'toggle-state': <{toggle}>}}, @av [])>\
+    ])"
+    );
 
-    glib::Variant::parse(Some(glib::VariantTy::new("(ia{sv}av)").unwrap()), text)
+    glib::Variant::parse(Some(glib::VariantTy::new("(ia{sv}av)").unwrap()), &text)
         .expect("the tray layout literal is well formed")
 }
 
-fn item_properties(id: i32) -> Option<VariantDict> {
+fn item_properties(id: i32, autostart_enabled: bool) -> Option<VariantDict> {
     let dict = VariantDict::new(None);
     match id {
         0 => {
@@ -357,15 +368,56 @@ fn item_properties(id: i32) -> Option<VariantDict> {
             dict.insert_value("visible", &true.to_variant());
             dict.insert_value("type", &"standard".to_variant());
         }
+        MENU_AUTOSTART => {
+            dict.insert_value("label", &"Start at login".to_variant());
+            dict.insert_value("enabled", &true.to_variant());
+            dict.insert_value("visible", &true.to_variant());
+            dict.insert_value("type", &"checkmark".to_variant());
+            dict.insert_value("toggle-type", &"checkmark".to_variant());
+            dict.insert_value(
+                "toggle-state",
+                &(if autostart_enabled { 1i32 } else { 0i32 }).to_variant(),
+            );
+        }
         _ => return None,
     }
     Some(dict)
 }
 
 /// One property of one menu item, for `GetProperty`.
-fn property(id: i32, name: &str) -> Option<glib::Variant> {
-    let dict = item_properties(id)?;
+fn property(id: i32, name: &str, autostart_enabled: bool) -> Option<glib::Variant> {
+    let dict = item_properties(id, autostart_enabled)?;
     dict.lookup_value(name, None)
+}
+
+/// Install or remove the autostart entry, then tell the host to redraw the
+/// menu so the checkmark matches the new state.
+fn toggle_autostart(
+    enabled: &Rc<Cell<bool>>,
+    revision: &Rc<Cell<u32>>,
+    connection: &gio::DBusConnection,
+) {
+    let result = if enabled.get() {
+        autostart::disable()
+    } else {
+        autostart::enable().map(|_| true)
+    };
+
+    match result {
+        Ok(now) => {
+            enabled.set(now);
+            revision.set(revision.get().saturating_add(1));
+            let parameters = (revision.get(), 0i32).to_variant();
+            let _ = connection.emit_signal(
+                None,
+                MENU_PATH,
+                "com.canonical.dbusmenu",
+                "LayoutUpdated",
+                Some(&parameters),
+            );
+        }
+        Err(error) => tracing::warn!("cannot change the autostart entry: {error:#}"),
+    }
 }
 
 /// A 32x32 icon for hosts that ignore `IconName`.
@@ -477,7 +529,7 @@ mod tests {
 
     #[test]
     fn the_layout_is_well_formed_and_lists_both_actions() {
-        let layout = layout();
+        let layout = layout(false);
         let text = layout.print(true).to_string();
 
         assert!(text.contains("Capture"), "{text}");
@@ -488,10 +540,25 @@ mod tests {
     #[test]
     fn menu_properties_exist_only_for_known_items() {
         assert_eq!(
-            property(MENU_CAPTURE, "label").and_then(|value| value.get::<String>()),
+            property(MENU_CAPTURE, "label", false).and_then(|value| value.get::<String>()),
             Some("Capture".to_owned())
         );
-        assert!(property(99, "label").is_none());
+        assert!(property(99, "label", false).is_none());
+    }
+
+    #[test]
+    fn the_autostart_item_reflects_the_state() {
+        let checked = layout(true).print(true).to_string();
+        assert!(checked.contains("Start at login"), "{checked}");
+        assert!(checked.contains("'toggle-state': <1>"), "{checked}");
+
+        let unchecked = layout(false).print(true).to_string();
+        assert!(unchecked.contains("'toggle-state': <0>"), "{unchecked}");
+
+        assert_eq!(
+            property(MENU_AUTOSTART, "toggle-state", true).and_then(|value| value.get::<i32>()),
+            Some(1)
+        );
     }
 
     #[test]

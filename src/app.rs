@@ -49,6 +49,8 @@ pub struct Startup {
     /// `--no-resident` turns this off, which is what a script that waits for
     /// the command to finish needs.
     pub resident: bool,
+    /// Do not capture on the first activation: that is the autostart path.
+    pub resident_only: bool,
     pub config_path: PathBuf,
 }
 
@@ -62,6 +64,9 @@ struct Runtime {
     startup: Startup,
     resident: RefCell<Option<Resident>>,
     capturing: Cell<bool>,
+    /// False after the first activation, so `--resident` captures only from
+    /// the second one (a hotkey or tray click) onwards.
+    first_activation: Cell<bool>,
 }
 
 /// What keeps the process alive in the background.
@@ -84,6 +89,7 @@ pub fn run(startup: Startup) -> glib::ExitCode {
         startup,
         resident: RefCell::new(None),
         capturing: Cell::new(false),
+        first_activation: Cell::new(true),
     });
     application.connect_activate(move |application| {
         activate(application, Rc::clone(&runtime));
@@ -110,6 +116,17 @@ fn activate(application: &adw::Application, runtime: Rc<Runtime>) {
     };
 
     ensure_resident(application, &runtime, &config);
+
+    if runtime.startup.resident_only && runtime.first_activation.replace(false) {
+        if runtime.resident.borrow().is_none() {
+            eprintln!(
+                "warning: --resident started no tray and no shortcut: enable \
+                 [tray].enabled or [hotkey].enabled, or run without --resident"
+            );
+        }
+        return;
+    }
+    runtime.first_activation.set(false);
 
     if runtime.capturing.replace(true) {
         // A capture already owns the screen; a tray click must not stack a

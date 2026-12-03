@@ -167,7 +167,10 @@ fn request_layout(connection: &gio::DBusConnection, service: &str, menu_ok: Rc<C
             Ok(reply) => {
                 let printed = reply.print(true).to_string();
                 println!("layout: {printed}");
-                if printed.contains("Capture") && printed.contains("Quit") {
+                if printed.contains("Capture")
+                    && printed.contains("Quit")
+                    && printed.contains("Start at login")
+                {
                     menu_ok.set(true);
                 } else {
                     eprintln!("error: the menu reply names no actions");
