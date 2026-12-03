@@ -6,13 +6,32 @@
 
 use crate::display::{Output, Rect};
 
+pub mod canvas;
 pub mod mask;
+pub mod place;
 pub mod state;
 
-#[cfg(feature = "x11")]
-pub mod x11;
-
+pub use canvas::Outcome;
 pub use state::{Phase, Selection, SelectionMode};
+
+/// Show the selection canvas on X11 and block until the user decides.
+///
+/// The state machine and the drawing live in [`canvas`]; this is the X11 entry
+/// point the application uses. Wayland will call [`canvas::select`] with the
+/// fullscreen placement instead (G5).
+#[cfg(feature = "x11")]
+pub fn select(
+    initial: SelectionMode,
+    frames: &[crate::capture::Frame],
+    candidates: &[crate::windows::WindowInfo],
+) -> anyhow::Result<Outcome> {
+    canvas::select(
+        initial,
+        frames,
+        candidates,
+        &place::x11::X11Placement::connect(),
+    )
+}
 
 /// The output the floating mode bar belongs to.
 ///

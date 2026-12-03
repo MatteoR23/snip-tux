@@ -23,7 +23,7 @@ use crate::clipboard;
 use crate::config::{CaptureMode, Config, FullscreenScope};
 use crate::display::virtual_bounds;
 use crate::editor::{Document, export, window as editor_window};
-use crate::overlay::{SelectionMode, x11 as overlay_x11};
+use crate::overlay::{self, SelectionMode};
 use crate::ui;
 use crate::windows;
 
@@ -177,9 +177,9 @@ fn capture(mode: CaptureMode, config: &Config) -> Result<Option<Document>> {
                 );
             }
 
-            let confirmed = match overlay_x11::select(selection_mode(mode), &frames, &candidates)? {
-                overlay_x11::Outcome::Cancelled => return Ok(None),
-                overlay_x11::Outcome::Selected(confirmed) => confirmed,
+            let confirmed = match overlay::select(selection_mode(mode), &frames, &candidates)? {
+                overlay::Outcome::Cancelled => return Ok(None),
+                overlay::Outcome::Selected(confirmed) => confirmed,
             };
 
             let mut composition = compose_selection(&frames, &outputs, confirmed.rect)
