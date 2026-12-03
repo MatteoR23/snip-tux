@@ -9,6 +9,7 @@
 //! second launch re-activates the running process instead of starting a second
 //! capture.
 
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
@@ -23,7 +24,9 @@ use crate::clipboard;
 use crate::config::{CaptureMode, Config, FullscreenScope};
 use crate::display::virtual_bounds;
 use crate::editor::{Document, export, window as editor_window};
+use crate::hotkey;
 use crate::overlay::{self, SelectionMode};
+use crate::tray;
 use crate::ui;
 use crate::windows;
 
@@ -44,15 +47,41 @@ pub struct Startup {
     pub config_path: PathBuf,
 }
 
+/// Runtime state shared by every activation.
+///
+/// The tray and the shortcut both start a capture by emitting `activate`, which
+/// is the same path a second launch takes. `resident` keeps the process alive
+/// with no window; `capturing` stops a tray click from stacking a second
+/// overlay on top of the first.
+struct Runtime {
+    startup: Startup,
+    resident: RefCell<Option<Resident>>,
+    capturing: Cell<bool>,
+}
+
+/// What keeps the process alive in the background.
+///
+/// Dropping it releases the application hold and removes the tray and the
+/// grab, so quitting is a single `application.quit()` away.
+struct Resident {
+    _hotkey: Option<hotkey::Hotkey>,
+    _tray: Option<tray::Tray>,
+    _hold: gio::ApplicationHoldGuard,
+}
+
 /// Run the GTK application. Blocks until it exits.
 pub fn run(startup: Startup) -> glib::ExitCode {
     let application = adw::Application::builder().application_id(APP_ID).build();
 
     application.connect_startup(|_| ui::install_styles());
 
-    let startup = Rc::new(startup);
+    let runtime = Rc::new(Runtime {
+        startup,
+        resident: RefCell::new(None),
+        capturing: Cell::new(false),
+    });
     application.connect_activate(move |application| {
-        activate(application, Rc::clone(&startup));
+        activate(application, Rc::clone(&runtime));
     });
 
     // clap already parsed the process arguments; GTK must not parse them again
@@ -60,30 +89,102 @@ pub fn run(startup: Startup) -> glib::ExitCode {
     application.run_with_args::<&str>(&[])
 }
 
-fn activate(application: &adw::Application, startup: Rc<Startup>) {
-    let config = match Config::load_or_create(&startup.config_path) {
+fn activate(application: &adw::Application, runtime: Rc<Runtime>) {
+    let config = match Config::load_or_create(&runtime.startup.config_path) {
         Ok(config) => config,
         Err(error) => {
             show_error(
                 application,
                 &format!(
                     "The configuration file {} cannot be used:\n{error:#}",
-                    startup.config_path.display()
+                    runtime.startup.config_path.display()
                 ),
             );
             return;
         }
     };
 
-    let mode = startup.mode.unwrap_or(config.capture.mode);
+    ensure_resident(application, &runtime, &config);
+
+    if runtime.capturing.replace(true) {
+        // A capture already owns the screen; a tray click must not stack a
+        // second canvas on top of it.
+        return;
+    }
+
+    let mode = runtime.startup.mode.unwrap_or(config.capture.mode);
     tracing::debug!(?mode, "activate: starting capture");
-    begin_capture(application, mode, Rc::clone(&startup), config);
+    begin_capture(application, mode, Rc::clone(&runtime), config);
+}
+
+/// Install the tray and the shortcut once, and keep the process alive if
+/// either of them is active.
+fn ensure_resident(application: &adw::Application, runtime: &Runtime, config: &Config) {
+    if runtime.resident.borrow().is_some() {
+        return;
+    }
+    if !config.tray.enabled && !config.hotkey.enabled {
+        return;
+    }
+
+    let hold = application.hold();
+
+    let hotkey = if config.hotkey.enabled {
+        let application = application.clone();
+        match hotkey::Hotkey::install(&config.hotkey.accelerator, move || {
+            application.activate();
+        }) {
+            Ok(hotkey) => Some(hotkey),
+            Err(error) => {
+                // Losing the shortcut must not cost the tray or the capture.
+                eprintln!("warning: the global shortcut is unavailable: {error:#}");
+                None
+            }
+        }
+    } else {
+        None
+    };
+
+    let tray = if config.tray.enabled {
+        let capture_application = application.clone();
+        let quit_application = application.clone();
+        match tray::install(
+            move || capture_application.activate(),
+            move || quit_application.quit(),
+        ) {
+            Ok(tray) => Some(tray),
+            Err(error) => {
+                eprintln!("warning: the tray icon is unavailable: {error:#}");
+                None
+            }
+        }
+    } else {
+        None
+    };
+
+    if hotkey.is_none() && tray.is_none() {
+        // Nothing is listening: behave like the one-shot tool and let the
+        // process exit instead of lingering invisibly.
+        drop(hold);
+        return;
+    }
+
+    tracing::debug!(
+        hotkey = hotkey.is_some(),
+        tray = tray.is_some(),
+        "running resident"
+    );
+    *runtime.resident.borrow_mut() = Some(Resident {
+        _hotkey: hotkey,
+        _tray: tray,
+        _hold: hold,
+    });
 }
 
 fn begin_capture(
     application: &adw::Application,
     mode: CaptureMode,
-    startup: Rc<Startup>,
+    runtime: Rc<Runtime>,
     config: Config,
 ) {
     // The capture runs with no window on screen. GtkApplication releases its own
@@ -93,14 +194,29 @@ fn begin_capture(
     let hold = application.hold();
 
     let application = application.clone();
-    glib::timeout_add_local_once(startup.delay + SETTLE_DELAY, move || {
+    glib::timeout_add_local_once(runtime.startup.delay + SETTLE_DELAY, move || {
+        let resident = runtime.resident.borrow().is_some();
         match capture(mode, &config) {
-            Ok(Some(document)) => finish(application.clone(), document, &startup, &config),
+            Ok(Some(document)) => {
+                runtime.capturing.set(false);
+                finish(
+                    application.clone(),
+                    document,
+                    &runtime.startup,
+                    &config,
+                    resident,
+                );
+            }
             Ok(None) => {
-                // Cancelled: nothing to show, and nothing to keep alive.
-                application.quit();
+                runtime.capturing.set(false);
+                // Cancelled: nothing to show. A resident process stays for the
+                // next shortcut, a one-shot one exits.
+                if !resident {
+                    application.quit();
+                }
             }
             Err(error) => {
+                runtime.capturing.set(false);
                 eprintln!("error: {error:#}");
                 show_error(&application, &format!("Capture failed:\n{error:#}"));
             }
@@ -194,7 +310,13 @@ fn capture(mode: CaptureMode, config: &Config) -> Result<Option<Document>> {
     }
 }
 
-fn finish(application: adw::Application, document: Document, startup: &Startup, config: &Config) {
+fn finish(
+    application: adw::Application,
+    document: Document,
+    startup: &Startup,
+    config: &Config,
+    resident: bool,
+) {
     if config.after_capture.copy {
         if let Err(error) = clipboard::copy_image(&document.render()) {
             tracing::warn!("could not copy to the clipboard: {error:#}");
@@ -213,9 +335,11 @@ fn finish(application: adw::Application, document: Document, startup: &Startup, 
         return;
     }
 
-    // No editor: the capture is done, so a one-shot process can exit. Without
-    // the tray (M8) there is nothing to stay resident for.
-    application.quit();
+    // No editor: the capture is done. A resident process keeps owning the
+    // clipboard selection and waits for the next shortcut; a one-shot one exits.
+    if !resident {
+        application.quit();
+    }
 }
 
 fn save_document(document: &Document, config: &Config) -> Result<PathBuf> {

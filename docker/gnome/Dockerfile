@@ -33,6 +33,10 @@ RUN apt-get update \
         libgles2 \
         libgtk-4-1 \
         libadwaita-1-0 \
+        libtesseract5 \
+        libleptonica6 \
+        tesseract-ocr \
+        tesseract-ocr-eng \
         adwaita-icon-theme \
         librsvg2-common \
         hicolor-icon-theme \

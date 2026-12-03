@@ -411,8 +411,9 @@ impl Config {
             bail!("editor.highlighter_width must be greater than zero");
         }
 
-        if self.hotkey.enabled && self.hotkey.accelerator.trim().is_empty() {
-            bail!("hotkey.accelerator must not be empty when hotkey.enabled is true");
+        if self.hotkey.enabled {
+            crate::hotkey::Accelerator::parse(&self.hotkey.accelerator)
+                .context("invalid hotkey.accelerator")?;
         }
 
         Ok(())
@@ -713,6 +714,15 @@ mod tests {
         config = Config::default();
         config.hotkey.accelerator.clear();
         assert!(config.validate().is_err());
+
+        config = Config::default();
+        config.hotkey.accelerator = "<Hyper>s".to_owned();
+        assert!(config.validate().is_err());
+
+        config = Config::default();
+        config.hotkey.enabled = false;
+        config.hotkey.accelerator.clear();
+        assert!(config.validate().is_ok());
     }
 
     #[test]

@@ -72,9 +72,13 @@ cmd_doctor() {
     cargo deb --version
 
     log "libraries (pkg-config)"
-    for lib in gtk4 libadwaita-1 gtk4-layer-shell-0; do
+    for lib in gtk4 libadwaita-1 gtk4-layer-shell-0 tesseract lept; do
         printf '%-18s %s\n' "$lib" "$(pkg-config --modversion "$lib")"
     done
+
+    log "OCR"
+    command -v tesseract && tesseract --version | head -n 2
+    printf 'tessdata: %s\n' "$(tesseract --list-langs 2>/dev/null | tail -n +2 | tr '\n' ' ')"
 
     log "system"
     . /etc/os-release && echo "${PRETTY_NAME}"
@@ -145,6 +149,8 @@ cmd_test_x11() {
     local capture="${CARGO_TARGET_DIR:-target}/debug/examples/x11_capture"
     local test_window="${CARGO_TARGET_DIR:-target}/debug/examples/x11_test_window"
     local overlay="${CARGO_TARGET_DIR:-target}/debug/examples/x11_overlay"
+    local hotkey_probe="${CARGO_TARGET_DIR:-target}/debug/examples/x11_hotkey"
+    local sni_probe="${CARGO_TARGET_DIR:-target}/debug/examples/sni_probe"
 
     log "mapping the test window"
     DISPLAY="${display}" "${test_window}" '#00ff00' >"${out}/window.log" 2>&1 &
@@ -235,6 +241,25 @@ cmd_test_x11() {
         || fail "the canvas does not cover the far corner: ${corner:-<none>} vs ${dimmed:-<none>}"
 
     grep '^mapped:' "${out}/overlay.log" | sed 's/^/  overlay /'
+
+    # The shortcut must be grabbable, and a second grab on the same
+    # combination must be refused: that is how a conflict with another
+    # application is reported to the user.
+    log "checking the global shortcut"
+    if ! DISPLAY="${display}" "${hotkey_probe}" >"${out}/hotkey.log" 2>&1; then
+        cat "${out}/hotkey.log" >&2
+        fail "the global shortcut probe failed"
+    fi
+    grep '^PASS' "${out}/hotkey.log" | sed 's/^/  hotkey /'
+
+    # The tray talks to a StatusNotifier watcher over D-Bus. A private session
+    # bus keeps the check independent from the developer's desktop.
+    log "checking the tray item"
+    if ! dbus-run-session -- "${sni_probe}" >"${out}/sni.log" 2>&1; then
+        cat "${out}/sni.log" >&2
+        fail "the tray probe failed"
+    fi
+    grep '^PASS' "${out}/sni.log" | sed 's/^/  tray /'
 }
 
 cmd_build() {
