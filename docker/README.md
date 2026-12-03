@@ -104,15 +104,32 @@ The host may have a much newer GTK (currently 4.24). It is fine for a fast
 `cargo check` loop, but it cannot prove that the code stays inside the 4.18 /
 1.7 floor. Only this container can.
 
-## X11 in the container
+## X11 and the session bus in the container
 
-`./docker/run.sh gui` mounts `/tmp/.X11-unix` and passes `DISPLAY` and
-`XAUTHORITY`. Depending on the X server policy you may need to allow the
-container first:
+`./docker/run.sh gui` mounts `/tmp/.X11-unix`, passes `DISPLAY` and
+`XAUTHORITY`, and reuses the host name: the X cookie is stored per hostname, so
+a container with a generated name is refused even with the right cookie. The
+session bus socket is mounted too, which is what the tray icon and the resident
+mode need; without it the application warns "no StatusNotifier host" and shows
+no icon.
+
+If the X server still rejects the container, allow it explicitly:
 
 ```bash
 xhost +local:
 ```
+
+The container binary links the tesseract and leptonica runtime libraries, so it
+runs only against an image that has them. Until the published image is pinned
+with those packages, select a local build:
+
+```bash
+SNIP_TUX_IMAGE=snip-tux-local:dev ./docker/run.sh gui
+```
+
+Running the binary outside the container needs the same libraries from the
+distribution (for example `tesseract` on Arch, `libtesseract5` and
+`libleptonica6` on Debian).
 
 Headless tests use Xvfb, which is installed in the image; the test target does
 not need a display.

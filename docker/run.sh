@@ -132,12 +132,30 @@ if [[ "${TARGET}" == "gui" ]]; then
     run_args+=(
         --env "DISPLAY=${DISPLAY}"
         --volume /tmp/.X11-unix:/tmp/.X11-unix
+        # The X cookie is stored per hostname, so the container must present
+        # the host name or the server rejects the connection.
+        --hostname "$(uname -n)"
     )
     if [[ -n "${XAUTHORITY:-}" && -f "${XAUTHORITY}" ]]; then
         run_args+=(
             --env "XAUTHORITY=${XAUTHORITY}"
             --volume "${XAUTHORITY}:${XAUTHORITY}:ro"
         )
+    fi
+
+    # The tray icon and the resident mode need the session bus. Without it the
+    # application warns "no StatusNotifier host" and shows no icon, which looks
+    # like a bug in the tray rather than a missing socket.
+    if [[ -n "${XDG_RUNTIME_DIR:-}" && -S "${XDG_RUNTIME_DIR}/bus" ]]; then
+        run_args+=(
+            --env "XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR}"
+            --volume "${XDG_RUNTIME_DIR}/bus:${XDG_RUNTIME_DIR}/bus"
+        )
+        if [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
+            run_args+=(--env "DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS}")
+        fi
+    else
+        printf 'warning: no session bus; the tray icon will not be available\n' >&2
     fi
 fi
 
