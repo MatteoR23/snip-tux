@@ -6,4 +6,4 @@
 # docker/run.sh pulls this reference and never builds it. The 
 # target builds locally when docker/** changes.
 SNIP_TUX_IMAGE=ghcr.io/matteor23/snip-tux-dev:1
-SNIP_TUX_DIGEST=sha256:159c3dd7ff62f52af9638b2f4e6d327a6f1731d019fc7de8c19a7fc6a0960ead
+SNIP_TUX_DIGEST=sha256:0083805d82cf1860143b8bc2b6be32226d111a28b21125278998c4aefe96031f
