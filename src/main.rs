@@ -55,6 +55,13 @@ struct Cli {
     #[arg(long)]
     no_editor: bool,
 
+    /// Do not stay in the background after the capture.
+    ///
+    /// The tray and the shortcut keep the process alive by default. Scripts
+    /// that expect the command to return must pass this flag.
+    #[arg(long)]
+    no_resident: bool,
+
     /// Use an alternative configuration file.
     #[arg(long, value_name = "PATH")]
     config: Option<PathBuf>,
@@ -236,6 +243,7 @@ fn main() -> ExitCode {
         mode,
         delay: Duration::from_secs(cli.delay),
         open_editor: !cli.no_editor,
+        resident: !cli.no_resident,
         config_path,
     };
 

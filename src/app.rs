@@ -44,6 +44,11 @@ pub struct Startup {
     pub mode: Option<CaptureMode>,
     pub delay: Duration,
     pub open_editor: bool,
+    /// Stay in the background when the tray or the shortcut is active.
+    ///
+    /// `--no-resident` turns this off, which is what a script that waits for
+    /// the command to finish needs.
+    pub resident: bool,
     pub config_path: PathBuf,
 }
 
@@ -120,6 +125,9 @@ fn activate(application: &adw::Application, runtime: Rc<Runtime>) {
 /// Install the tray and the shortcut once, and keep the process alive if
 /// either of them is active.
 fn ensure_resident(application: &adw::Application, runtime: &Runtime, config: &Config) {
+    if !runtime.startup.resident {
+        return;
+    }
     if runtime.resident.borrow().is_some() {
         return;
     }

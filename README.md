@@ -41,6 +41,7 @@ silently failing. See [docs/platform-support.md](docs/platform-support.md).
   zoom
 - OCR from the editor, copied straight to the clipboard
 - Global shortcut and StatusNotifierItem tray icon on X11
+- `--no-resident` for scripts that need the command to return
 - `config.toml` in `~/.config/snip-tux/` (no GSettings, no dconf)
 - CLI flags for scripting and desktop shortcuts
 

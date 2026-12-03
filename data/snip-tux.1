@@ -31,6 +31,11 @@ Wait before capturing. Typical values are 0, 3, 5, and 10.
 .B \-\-no-editor
 Copy or save the capture without opening the editor.
 .TP
+.B \-\-no-resident
+Exit after the capture even when the tray icon or the global shortcut is
+enabled. Scripts that wait for the command to finish need this flag: by
+default the process stays in the background.
+.TP
 .B \-\-config \fIPATH\fR
 Use an alternative configuration file.
 .TP

@@ -132,7 +132,9 @@ expect_size() {
 }
 
 run_app() {
-    XDG_CONFIG_HOME="$CONFIG_HOME" timeout 25 "$APP" "$@" >>"$LOG" 2>&1
+    # --no-resident: the harness waits for the command to finish, and the
+    # scenario session has no tray host anyway.
+    XDG_CONFIG_HOME="$CONFIG_HOME" timeout 25 "$APP" --no-resident "$@" >>"$LOG" 2>&1
 }
 
 # --- scenarios ----------------------------------------------------------
