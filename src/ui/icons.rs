@@ -25,6 +25,7 @@ pub enum Icon {
     Ruler,
     Crop,
     Zoom,
+    Text,
     Undo,
     Redo,
     Copy,
@@ -142,6 +143,15 @@ pub fn paint(icon: Icon, cr: &Context, x: f64, y: f64, size: f64, rgba: (f64, f6
             cr.move_to(10.0, 10.0);
             cr.line_to(13.2, 13.2);
         }
+        Icon::Text => {
+            // A "T" with a baseline: the action reads text from the capture.
+            cr.move_to(3.2, 3.6);
+            cr.line_to(12.8, 3.6);
+            cr.move_to(8.0, 3.6);
+            cr.line_to(8.0, 12.4);
+            cr.move_to(5.6, 12.4);
+            cr.line_to(10.4, 12.4);
+        }
         Icon::Undo => {
             cr.move_to(6.0, 4.0);
             cr.line_to(3.0, 7.0);
@@ -239,6 +249,7 @@ mod tests {
         Icon::Ruler,
         Icon::Crop,
         Icon::Zoom,
+        Icon::Text,
         Icon::Undo,
         Icon::Redo,
         Icon::Copy,

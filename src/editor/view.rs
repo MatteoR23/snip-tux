@@ -21,6 +21,7 @@ use image::{RgbaImage, imageops};
 use super::annotations::{Stroke, StrokeKind};
 use super::document::Document;
 use super::export;
+use super::ocr::{self, Recognized};
 use crate::config::{Color, Config, EditorConfig, Tool, Zoom};
 use crate::display::Rect;
 
@@ -37,6 +38,14 @@ struct State {
     /// Crop rectangle being dragged, in image coordinates.
     crop_preview: Option<Rect>,
     pointer: Option<(f64, f64)>,
+    /// Words from the last OCR pass, shown as a selectable text layer.
+    text: Option<Recognized>,
+    /// One flag per word in `text`: which ones the current drag covers.
+    text_selected: Vec<bool>,
+    /// Drag anchor for the text selection, in image coordinates.
+    text_start: Option<(f64, f64)>,
+    /// Selection rectangle being dragged, for the outline.
+    text_preview: Option<Rect>,
 }
 
 impl State {
@@ -133,10 +142,14 @@ fn surface_from(image: &RgbaImage) -> Option<ImageSurface> {
 /// Callback invoked after an edit, so the window can update its status line.
 type ChangedCallback = Rc<RefCell<Option<Box<dyn Fn()>>>>;
 
+/// Callback invoked when text mode starts or ends.
+type TextModeCallback = Rc<RefCell<Option<Box<dyn Fn(bool)>>>>;
+
 pub struct Preview {
     area: gtk4::DrawingArea,
     state: Rc<RefCell<State>>,
     on_change: ChangedCallback,
+    on_text: TextModeCallback,
 }
 
 impl Clone for Preview {
@@ -145,6 +158,7 @@ impl Clone for Preview {
             area: self.area.clone(),
             state: Rc::clone(&self.state),
             on_change: Rc::clone(&self.on_change),
+            on_text: Rc::clone(&self.on_text),
         }
     }
 }
@@ -161,6 +175,10 @@ impl Preview {
             drag_start: None,
             crop_preview: None,
             pointer: None,
+            text: None,
+            text_selected: Vec::new(),
+            text_start: None,
+            text_preview: None,
         }));
         state.borrow_mut().refresh_surface();
 
@@ -170,6 +188,7 @@ impl Preview {
         area.set_focusable(true);
 
         let on_change: ChangedCallback = Rc::new(RefCell::new(None));
+        let on_text: TextModeCallback = Rc::new(RefCell::new(None));
 
         area.set_draw_func({
             let state = Rc::clone(&state);
@@ -223,6 +242,39 @@ impl Preview {
                     draw(stroke);
                 }
 
+                // Text layer: the words OCR found, highlighted where the drag
+                // selected them. The boxes are in cropped-image coordinates,
+                // so the crop origin does not apply.
+                if let Some(recognized) = &state.text {
+                    let to_widget = |rect: Rect| {
+                        (
+                            geometry.offset.0 + f64::from(rect.x) * geometry.scale,
+                            geometry.offset.1 + f64::from(rect.y) * geometry.scale,
+                            f64::from(rect.width) * geometry.scale,
+                            f64::from(rect.height) * geometry.scale,
+                        )
+                    };
+
+                    cr.set_source_rgba(0.0, 0.471, 0.831, 0.32);
+                    for (word, selected) in recognized.words.iter().zip(state.text_selected.iter())
+                    {
+                        if !*selected {
+                            continue;
+                        }
+                        let (x, y, w, h) = to_widget(word.rect);
+                        cr.rectangle(x, y, w, h);
+                    }
+                    let _ = cr.fill();
+
+                    if let Some(preview) = state.text_preview {
+                        let (x, y, w, h) = to_widget(preview);
+                        cr.set_source_rgba(1.0, 1.0, 1.0, 0.55);
+                        cr.set_line_width(1.0);
+                        cr.rectangle(x + 0.5, y + 0.5, w, h);
+                        let _ = cr.stroke();
+                    }
+                }
+
                 // Crop rectangle: white outline over a dimmed outside is too
                 // much for a preview, so an outline and a size label suffice.
                 if let Some(crop) = state.crop_preview {
@@ -266,6 +318,17 @@ impl Preview {
                 press.replace(Some((x, y)));
                 state.drag_start = Some(point);
 
+                // Text mode owns the drag: selecting words must not draw.
+                if state.text.is_some() {
+                    let point = widget_to_rendered(&state, &area, x, y);
+                    let count = state.text.as_ref().map_or(0, |text| text.words.len());
+                    state.text_start = Some(point);
+                    state.text_selected = vec![false; count];
+                    state.text_preview = Some(Rect::new(point.0 as i32, point.1 as i32, 0, 0));
+                    area.queue_draw();
+                    return;
+                }
+
                 match state.tool {
                     Tool::Pen | Tool::Highlighter | Tool::Ruler => {
                         let (kind, color, width) = match state.tool {
@@ -302,6 +365,27 @@ impl Preview {
                 };
                 let point = widget_to_image(&state, &area, start_x + offset_x, start_y + offset_y);
 
+                if state.text.is_some() {
+                    let point =
+                        widget_to_rendered(&state, &area, start_x + offset_x, start_y + offset_y);
+                    let Some(start) = state.text_start else {
+                        return;
+                    };
+                    let area_rect = Rect::from_corners(
+                        (start.0.round() as i32, start.1.round() as i32),
+                        (point.0.round() as i32, point.1.round() as i32),
+                    );
+                    let selected = {
+                        let text = state.text.as_ref().expect("checked above");
+                        ocr::select_words(&text.words, area_rect)
+                    };
+                    state.text_selected = selected;
+                    state.text_preview = Some(area_rect);
+                    state.pointer = Some(point);
+                    area.queue_draw();
+                    return;
+                }
+
                 match state.tool {
                     Tool::Pen | Tool::Highlighter | Tool::Ruler => {
                         state.document.annotations_mut().extend(point);
@@ -329,14 +413,48 @@ impl Preview {
             let state = Rc::clone(&state);
             let area = area.clone();
             let on_change = Rc::clone(&on_change);
+            let on_text = Rc::clone(&on_text);
             let press = Rc::clone(&press);
             move |_, offset_x, offset_y| {
                 let mut state = state.borrow_mut();
+                let mut text_invalidated = false;
                 let Some((start_x, start_y)) = press.borrow().to_owned() else {
                     return;
                 };
                 let point = widget_to_image(&state, &area, start_x + offset_x, start_y + offset_y);
                 tracing::debug!(?point, tool = ?state.tool, "drag end");
+
+                if state.text.is_some() {
+                    let point =
+                        widget_to_rendered(&state, &area, start_x + offset_x, start_y + offset_y);
+                    if let Some(start) = state.text_start.take() {
+                        let area_rect = Rect::from_corners(
+                            (start.0.round() as i32, start.1.round() as i32),
+                            (point.0.round() as i32, point.1.round() as i32),
+                        );
+                        let count = state.text.as_ref().map_or(0, |text| text.words.len());
+                        if area_rect.width <= 2 || area_rect.height <= 2 {
+                            // A click selects the word under the pointer.
+                            let index = state.text.as_ref().and_then(|text| {
+                                ocr::word_at(&text.words, (point.0 as i32, point.1 as i32))
+                            });
+                            state.text_selected = vec![false; count];
+                            if let Some(index) = index {
+                                state.text_selected[index] = true;
+                            }
+                        } else {
+                            let selected = {
+                                let text = state.text.as_ref().expect("checked above");
+                                ocr::select_words(&text.words, area_rect)
+                            };
+                            state.text_selected = selected;
+                        }
+                    }
+                    state.text_preview = None;
+                    press.replace(None);
+                    area.queue_draw();
+                    return;
+                }
 
                 match state.tool {
                     Tool::Pen | Tool::Highlighter | Tool::Ruler => {
@@ -352,6 +470,13 @@ impl Preview {
                         if let Some(crop) = state.crop_preview.take() {
                             if !crop.is_empty() && state.document.set_crop(crop) {
                                 state.refresh_surface();
+                                // A crop moves every pixel, so the text boxes
+                                // no longer point at the same content.
+                                if state.text.take().is_some() {
+                                    state.text_selected.clear();
+                                    state.text_preview = None;
+                                    text_invalidated = true;
+                                }
                             }
                         }
                     }
@@ -363,6 +488,12 @@ impl Preview {
                 area.queue_draw();
                 drop(state);
 
+                if text_invalidated {
+                    area.set_cursor_from_name(None);
+                    if let Some(callback) = on_text.borrow().as_ref() {
+                        callback(false);
+                    }
+                }
                 if let Some(callback) = on_change.borrow().as_ref() {
                     callback();
                 }
@@ -402,6 +533,7 @@ impl Preview {
             area,
             state,
             on_change,
+            on_text,
         }
     }
 
@@ -410,6 +542,9 @@ impl Preview {
     }
 
     pub fn set_tool(&self, tool: Tool) {
+        // Picking a drawing tool leaves text mode: the two interactions share
+        // the same drag and only one can own it.
+        self.clear_text();
         self.state.borrow_mut().tool = tool;
         self.area.queue_draw();
     }
@@ -429,6 +564,7 @@ impl Preview {
     }
 
     pub fn undo(&self) -> bool {
+        self.clear_text();
         let changed = self.state.borrow_mut().document.annotations_mut().undo();
         self.state.borrow_mut().refresh_surface();
         self.area.queue_draw();
@@ -437,6 +573,7 @@ impl Preview {
     }
 
     pub fn redo(&self) -> bool {
+        self.clear_text();
         let changed = self.state.borrow_mut().document.annotations_mut().redo();
         self.state.borrow_mut().refresh_surface();
         self.area.queue_draw();
@@ -445,6 +582,7 @@ impl Preview {
     }
 
     pub fn clear_crop(&self) -> bool {
+        self.clear_text();
         let mut state = self.state.borrow_mut();
         let had = state.document.crop_rect().is_some();
         state.document.clear_crop();
@@ -457,6 +595,7 @@ impl Preview {
 
     /// Remove every annotation, leaving the captured pixels and the crop.
     pub fn clear_annotations(&self) -> bool {
+        self.clear_text();
         let mut state = self.state.borrow_mut();
         let had = !state.document.annotations().is_empty();
         state.document.annotations_mut().clear();
@@ -512,10 +651,118 @@ impl Preview {
         Ok(path)
     }
 
+    /// Show a recognised text layer over the image.
+    ///
+    /// The boxes are in the coordinates of the image that was OCR'd, which is
+    /// the rendered one, so they line up with what the preview draws.
+    pub fn set_text(&self, recognized: Recognized) {
+        let mut state = self.state.borrow_mut();
+        state.text_selected = vec![false; recognized.words.len()];
+        state.text = Some(recognized);
+        state.text_start = None;
+        state.text_preview = None;
+        drop(state);
+
+        self.area.set_cursor_from_name(Some("text"));
+        self.area.queue_draw();
+        self.notify_text(true);
+    }
+
+    /// Leave text mode and forget the recognised words.
+    pub fn clear_text(&self) -> bool {
+        let had = {
+            let mut state = self.state.borrow_mut();
+            let had = state.text.take().is_some();
+            state.text_selected.clear();
+            state.text_start = None;
+            state.text_preview = None;
+            had
+        };
+
+        if had {
+            self.area.set_cursor_from_name(None);
+            self.area.queue_draw();
+            self.notify_text(false);
+        }
+        had
+    }
+
+    pub fn has_text(&self) -> bool {
+        self.state.borrow().text.is_some()
+    }
+
+    pub fn text_word_count(&self) -> usize {
+        self.state
+            .borrow()
+            .text
+            .as_ref()
+            .map_or(0, |text| text.words.len())
+    }
+
+    /// The selected words, or `None` when nothing is selected.
+    pub fn text_selection(&self) -> Option<String> {
+        let state = self.state.borrow();
+        let text = state.text.as_ref()?;
+        if !state.text_selected.iter().any(|selected| *selected) {
+            return None;
+        }
+        Some(text.selection(&state.text_selected))
+    }
+
+    /// Everything OCR found, as tesseract formatted it.
+    pub fn text_all(&self) -> String {
+        self.state
+            .borrow()
+            .text
+            .as_ref()
+            .map(|text| text.text.clone())
+            .unwrap_or_default()
+    }
+
+    /// Select every word, or clear the selection when it is already complete.
+    pub fn select_all_text(&self) {
+        let mut state = self.state.borrow_mut();
+        if let Some(text) = &state.text {
+            let all = state.text_selected.iter().all(|selected| *selected);
+            state.text_selected = vec![!all; text.words.len()];
+        }
+        drop(state);
+        self.area.queue_draw();
+    }
+
+    /// Called when text mode starts or ends, so the window can show the
+    /// "Copy text" action only while it makes sense.
+    pub fn connect_text_mode(&self, callback: impl Fn(bool) + 'static) {
+        *self.on_text.borrow_mut() = Some(Box::new(callback));
+    }
+
+    fn notify_text(&self, active: bool) {
+        if let Some(callback) = self.on_text.borrow().as_ref() {
+            callback(active);
+        }
+    }
+
     /// Called after any edit, so the window can update its status line.
     pub fn connect_changed(&self, callback: impl Fn() + 'static) {
         *self.on_change.borrow_mut() = Some(Box::new(callback));
     }
+}
+
+/// Map a widget coordinate to the rendered (cropped) image, clamped.
+///
+/// Text boxes come from the rendered image, so the crop origin must not be
+/// added back: [`widget_to_image`] works in the base image for annotations.
+fn widget_to_rendered(state: &State, area: &gtk4::DrawingArea, x: f64, y: f64) -> (f64, f64) {
+    let image = state.image_size();
+    let geometry = geometry(image, (area.width(), area.height()), state.zoom);
+
+    let image_x = (x - geometry.offset.0) / geometry.scale;
+    let image_y = (y - geometry.offset.1) / geometry.scale;
+
+    (
+        image_x.clamp(0.0, f64::from(image.0.saturating_sub(1))),
+        image_y.clamp(0.0, f64::from(image.1.saturating_sub(1))),
+    )
 }
 
 /// Map a widget coordinate to image pixels, clamped to the image.

@@ -126,11 +126,24 @@ pub fn open(
 
     let reset_crop = menu_item("Reset crop");
     let clear_annotations = menu_item("Clear annotations");
-    let extract_text = menu_item("Extract text");
-    tools.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
-    menu_box.append(&extract_text);
     menu_box.append(&reset_crop);
     menu_box.append(&clear_annotations);
+
+    // Text actions are a first-class action, not a menu entry: the Windows 11
+    // tool keeps them one click away, and so does this strip.
+    tools.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
+    let text_action = ui::button(ui::icons::Icon::Text, "Text");
+    text_action.add_css_class("flat");
+    text_action.set_halign(gtk4::Align::Fill);
+    text_action.set_tooltip_text(Some("Read the text in the capture (OCR)"));
+    tools.append(&text_action);
+
+    let copy_text = ui::button(ui::icons::Icon::Copy, "Copy text");
+    copy_text.add_css_class("flat");
+    copy_text.set_halign(gtk4::Align::Fill);
+    copy_text.set_tooltip_text(Some("Copy the selected text, or all of it"));
+    copy_text.set_visible(false);
+    tools.append(&copy_text);
 
     let popover = gtk4::Popover::new();
     popover.set_child(Some(&menu_box));
@@ -207,48 +220,124 @@ pub fn open(
     {
         let preview = preview.clone();
         let toast = toast.clone();
-        let popover = popover.clone();
         let language = config.ocr.language.clone();
         let running = Rc::new(Cell::new(false));
-        extract_text.connect_clicked(move |_| {
-            popover.popdown();
+        let button = text_action.clone();
+        text_action.connect_clicked(move |_| {
+            if preview.has_text() {
+                preview.clear_text();
+                return;
+            }
             if running.replace(true) {
                 return;
             }
 
-            let toast = toast.clone();
-            let running = Rc::clone(&running);
-            toast("Reading text…".to_owned());
             // Annotations are part of what the user sees, so they are part of
-            // what OCR reads: a highlighted area must not change the pixels.
+            // what OCR reads: a highlight must not change the pixels.
+            button.set_sensitive(false);
+            toast("Reading text…".to_owned());
             let receiver = ocr::spawn(preview.rendered(), language.clone());
-            glib::timeout_add_local(Duration::from_millis(40), move || {
-                match receiver.try_recv() {
-                    Ok(Ok(text)) if text.is_empty() => {
+            glib::timeout_add_local(Duration::from_millis(40), {
+                let preview = preview.clone();
+                let toast = toast.clone();
+                let button = button.clone();
+                let running = Rc::clone(&running);
+                move || match receiver.try_recv() {
+                    Ok(Ok(recognized)) if recognized.words.is_empty() => {
                         running.set(false);
+                        button.set_sensitive(true);
                         toast("No text found".to_owned());
                         glib::ControlFlow::Break
                     }
-                    Ok(Ok(text)) => {
+                    Ok(Ok(recognized)) => {
                         running.set(false);
-                        clipboard::copy_text(&text);
-                        toast("Text copied to the clipboard".to_owned());
+                        button.set_sensitive(true);
+                        let words = recognized.words.len();
+                        preview.set_text(recognized);
+                        toast(format!("{words} words · drag to select"));
                         glib::ControlFlow::Break
                     }
                     Ok(Err(error)) => {
                         running.set(false);
+                        button.set_sensitive(true);
                         toast(format!("OCR failed: {error:#}"));
                         glib::ControlFlow::Break
                     }
                     Err(std::sync::mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
                     Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                         running.set(false);
+                        button.set_sensitive(true);
                         toast("OCR stopped unexpectedly".to_owned());
                         glib::ControlFlow::Break
                     }
                 }
             });
         });
+    }
+    {
+        let preview = preview.clone();
+        let toast = toast.clone();
+        copy_text.connect_clicked(move |_| {
+            let text = preview
+                .text_selection()
+                .or_else(|| Some(preview.text_all()))
+                .filter(|text| !text.is_empty());
+            match text {
+                Some(text) => {
+                    clipboard::copy_text(&text);
+                    toast("Text copied to the clipboard".to_owned());
+                }
+                None => toast("No text found".to_owned()),
+            }
+        });
+    }
+    {
+        let copy_text = copy_text.clone();
+        let text_action = text_action.clone();
+        preview.connect_text_mode(move |active| {
+            copy_text.set_visible(active);
+            if active {
+                text_action.add_css_class("suggested-action");
+            } else {
+                text_action.remove_css_class("suggested-action");
+            }
+        });
+    }
+    {
+        // Text mode owns Escape, Ctrl+A and Ctrl+C, like any text view. The
+        // preview is inside the window, so the controller lives here and
+        // reaches it through the public API.
+        let preview = preview.clone();
+        let toast = toast.clone();
+        let keys = gtk4::EventControllerKey::new();
+        keys.connect_key_pressed(move |_, key, _, modifier| {
+            if !preview.has_text() {
+                return glib::Propagation::Proceed;
+            }
+            let ctrl = modifier.contains(gdk4::ModifierType::CONTROL_MASK);
+
+            if key == gdk4::Key::Escape {
+                preview.clear_text();
+                return glib::Propagation::Stop;
+            }
+            if ctrl && (key == gdk4::Key::a || key == gdk4::Key::A) {
+                preview.select_all_text();
+                return glib::Propagation::Stop;
+            }
+            if ctrl && (key == gdk4::Key::c || key == gdk4::Key::C) {
+                let text = preview
+                    .text_selection()
+                    .or_else(|| Some(preview.text_all()))
+                    .filter(|text| !text.is_empty());
+                if let Some(text) = text {
+                    clipboard::copy_text(&text);
+                    toast("Text copied to the clipboard".to_owned());
+                }
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
+        });
+        window.add_controller(keys);
     }
     {
         let preview = preview.clone();

@@ -4,27 +4,75 @@
 //! cleanup, and nothing to leak on a crash. Tesseract is reached through
 //! `leptess`, which links the C library directly.
 //!
+//! Recognition returns both the plain text and the words with their boxes. The
+//! boxes are what lets the editor act like the Windows 11 text actions: the
+//! recognised text stays on the image, and a drag selects the words under it.
+//!
 //! Recognition is slow enough to freeze an editor, so [`spawn`] runs it on a
-//! worker thread and delivers the result back on the main context. Every
-//! failure that a user can act on — missing tessdata, missing language — is
-//! turned into a message that names the package to install.
+//! worker thread and delivers the result through a channel. Every failure that
+//! a user can act on — missing tessdata, missing language — is turned into a
+//! message that names the package to install.
 
+use std::collections::HashMap;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use image::{ImageFormat, RgbaImage};
 
+use crate::display::Rect;
+
 /// Directories used when `TESSDATA_PREFIX` is unset.
 ///
 /// Debian keeps tessdata under a major-version directory; the plain
-/// `/usr/share/tessdata` is what upstream tesseract uses when built by hand.
+/// `/usr/share/tessdata` is what upstream tesseract uses and what Arch and
+/// most source builds provide.
 const TESSDATA_CANDIDATES: &[&str] = &[
     "/usr/share/tesseract-ocr/5/tessdata",
     "/usr/share/tesseract-ocr/4.00/tessdata",
     "/usr/share/tessdata",
     "/usr/local/share/tessdata",
 ];
+
+/// One recognised word, with its box in image coordinates.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Word {
+    pub text: String,
+    pub rect: Rect,
+    /// Words that share a line keep the same id, so copying can rebuild the
+    /// line breaks instead of joining everything with spaces.
+    pub line: u32,
+}
+
+/// What recognition found.
+#[derive(Debug, Clone, Default)]
+pub struct Recognized {
+    /// The plain text, line breaks included, exactly as tesseract wrote it.
+    pub text: String,
+    /// The words in reading order.
+    pub words: Vec<Word>,
+}
+
+impl Recognized {
+    /// Rebuild the text of the selected words, keeping line breaks.
+    pub fn selection(&self, selected: &[bool]) -> String {
+        let mut lines: Vec<(u32, Vec<&str>)> = Vec::new();
+        for (word, keep) in self.words.iter().zip(selected.iter().copied()) {
+            if !keep {
+                continue;
+            }
+            match lines.last_mut() {
+                Some((line, words)) if *line == word.line => words.push(&word.text),
+                _ => lines.push((word.line, vec![&word.text])),
+            }
+        }
+        lines
+            .into_iter()
+            .map(|(_, words)| words.join(" "))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
 
 /// Find a directory that actually contains traineddata files.
 ///
@@ -99,7 +147,7 @@ pub fn missing_languages(directory: &Path, language: &str) -> Vec<String> {
 /// Recognise the text in `image` using `language` (`eng`, `ita+eng`, …).
 ///
 /// Blocking: callers on the GUI thread should use [`spawn`].
-pub fn recognize(image: &RgbaImage, language: &str) -> Result<String> {
+pub fn recognize(image: &RgbaImage, language: &str) -> Result<Recognized> {
     let (width, height) = image.dimensions();
     if width == 0 || height == 0 {
         bail!("nothing to read: the image is empty");
@@ -141,16 +189,97 @@ pub fn recognize(image: &RgbaImage, language: &str) -> Result<String> {
 
     let text = tess
         .get_utf8_text()
+        .map_err(|error| anyhow::anyhow!("tesseract returned invalid UTF-8: {error}"))?
+        .trim()
+        .to_owned();
+
+    // The TSV export carries one row per component with its box; level 5 is a
+    // word. It is an extra call, but it is the only way to know where a word
+    // sits without re-running recognition.
+    let tsv = tess
+        .get_tsv_text(0)
         .map_err(|error| anyhow::anyhow!("tesseract returned invalid UTF-8: {error}"))?;
 
-    Ok(text.trim().to_owned())
+    Ok(Recognized {
+        text,
+        words: parse_tsv(&tsv),
+    })
+}
+
+/// Parse tesseract's TSV export into words with boxes.
+///
+/// The columns are: level, page, block, paragraph, line, word, left, top,
+/// width, height, confidence, text. Only level 5 rows are words.
+fn parse_tsv(tsv: &str) -> Vec<Word> {
+    let mut line_ids: HashMap<(u32, u32, u32), u32> = HashMap::new();
+    let mut words = Vec::new();
+
+    for row in tsv.lines().skip(1) {
+        let fields: Vec<&str> = row.split('\t').collect();
+        if fields.len() < 12 || fields[0] != "5" {
+            continue;
+        }
+
+        let text = fields[11..].join("\t").trim().to_owned();
+        if text.is_empty() {
+            continue;
+        }
+
+        let Ok(left) = fields[6].parse::<i32>() else {
+            continue;
+        };
+        let Ok(top) = fields[7].parse::<i32>() else {
+            continue;
+        };
+        let Ok(width) = fields[8].parse::<u32>() else {
+            continue;
+        };
+        let Ok(height) = fields[9].parse::<u32>() else {
+            continue;
+        };
+        if width == 0 || height == 0 {
+            continue;
+        }
+
+        let key = (
+            fields[2].parse().unwrap_or(0),
+            fields[3].parse().unwrap_or(0),
+            fields[4].parse().unwrap_or(0),
+        );
+        let next = line_ids.len() as u32;
+        let line = *line_ids.entry(key).or_insert(next);
+
+        words.push(Word {
+            text,
+            rect: Rect::new(left, top, width, height),
+            line,
+        });
+    }
+
+    words
+}
+
+/// Which words a selection rectangle covers.
+///
+/// A word is selected when its box intersects the rectangle, which is how a
+/// drag across a block of text feels: everything it touches is included.
+pub fn select_words(words: &[Word], area: Rect) -> Vec<bool> {
+    words
+        .iter()
+        .map(|word| word.rect.intersection(&area).is_some())
+        .collect()
+}
+
+/// The word under a point, if any.
+pub fn word_at(words: &[Word], point: (i32, i32)) -> Option<usize> {
+    words.iter().position(|word| word.rect.contains(point))
 }
 
 /// Run [`recognize`] on a worker thread.
 ///
 /// The result arrives on a channel instead of a callback: GTK widgets are not
 /// `Send`, so the main thread polls the channel and touches them itself.
-pub fn spawn(image: RgbaImage, language: String) -> std::sync::mpsc::Receiver<Result<String>> {
+pub fn spawn(image: RgbaImage, language: String) -> std::sync::mpsc::Receiver<Result<Recognized>> {
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let result = recognize(&image, &language);
@@ -185,6 +314,15 @@ mod tests {
         std::fs::create_dir_all(&dir).expect("create scratch dir");
         dir
     }
+
+    const TSV: &str = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext
+1\t1\t0\t0\t0\t0\t0\t0\t480\t96\t-1\t
+4\t1\t1\t1\t1\t0\t20\t16\t200\t50\t95\t
+5\t1\t1\t1\t1\t1\t20\t16\t60\t50\t96\tSnip
+5\t1\t1\t1\t1\t2\t90\t16\t70\t50\t94\tTux
+5\t1\t1\t1\t2\t1\t20\t70\t120\t26\t90\tsecond
+5\t1\t1\t1\t2\t2\t150\t70\t80\t26\t90\tline
+";
 
     #[test]
     fn a_language_list_is_trimmed_and_normalised() {
@@ -227,6 +365,54 @@ mod tests {
         assert!(error.to_string().contains("empty"));
     }
 
+    #[test]
+    fn words_and_boxes_come_from_the_tsv() {
+        let words = parse_tsv(TSV);
+
+        assert_eq!(words.len(), 4);
+        assert_eq!(words[0].text, "Snip");
+        assert_eq!(words[0].rect, Rect::new(20, 16, 60, 50));
+        assert_eq!(words[2].text, "second");
+        // Two paragraphs, two lines: the first two words share a line and the
+        // last two share another.
+        assert_eq!(words[0].line, words[1].line);
+        assert_ne!(words[1].line, words[2].line);
+        assert_eq!(words[2].line, words[3].line);
+    }
+
+    #[test]
+    fn a_selection_maps_to_the_words_it_touches() {
+        let words = parse_tsv(TSV);
+
+        let selected = select_words(&words, Rect::new(10, 10, 200, 40));
+        assert_eq!(selected, vec![true, true, false, false]);
+
+        let selected = select_words(&words, Rect::new(0, 70, 480, 26));
+        assert_eq!(selected, vec![false, false, true, true]);
+
+        assert_eq!(word_at(&words, (100, 30)), Some(1));
+        assert_eq!(word_at(&words, (400, 30)), None);
+    }
+
+    #[test]
+    fn selected_text_keeps_the_line_breaks() {
+        let words = parse_tsv(TSV);
+        let recognized = Recognized {
+            text: String::new(),
+            words,
+        };
+
+        assert_eq!(
+            recognized.selection(&[true, true, false, false]),
+            "Snip Tux"
+        );
+        assert_eq!(
+            recognized.selection(&[true, false, true, false]),
+            "Snip\nsecond"
+        );
+        assert_eq!(recognized.selection(&[false, false, false, false]), "");
+    }
+
     /// End to end: render text with cairo, read it back with tesseract.
     ///
     /// Skipped, not failed, when the machine has no tessdata: a development
@@ -248,12 +434,26 @@ mod tests {
             return;
         };
 
-        let text = recognize(&image, "eng").expect("recognise the fixture");
-        let lowercase = text.to_lowercase();
+        let recognized = recognize(&image, "eng").expect("recognise the fixture");
+        let lowercase = recognized.text.to_lowercase();
         assert!(
             lowercase.contains("snip") && lowercase.contains("tux"),
-            "unexpected OCR result: {text:?}"
+            "unexpected OCR result: {:?}",
+            recognized.text
         );
+
+        // The boxes are what the text-selection layer draws: they must exist
+        // and stay inside the image.
+        assert!(!recognized.words.is_empty(), "no word boxes");
+        let (width, height) = image.dimensions();
+        for word in &recognized.words {
+            assert!(word.rect.x >= 0 && word.rect.y >= 0, "{word:?}");
+            assert!(
+                word.rect.x as u32 + word.rect.width <= width
+                    && word.rect.y as u32 + word.rect.height <= height,
+                "box outside the image: {word:?}"
+            );
+        }
     }
 
     /// Draw black text on white with cairo, so the fixture needs no binary
