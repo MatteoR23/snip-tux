@@ -127,7 +127,7 @@ src/
 ├── overlay/       selection state, hint bar, rendering
 │   ├── canvas.rs  state, drawing, gestures; no window-system code
 │   └── place/     where the canvas window goes (x11 now, fullscreen on Wayland)
-├── editor/        document, tools, export, OCR (leptess)
+├── editor/        document, annotations, styles, export, OCR (leptess)
 ├── clipboard.rs   image/text clipboard
 ├── hotkey.rs      X11 XGrabKey; GlobalShortcuts on Wayland later
 └── tray.rs        StatusNotifierItem + DBusMenu over gio

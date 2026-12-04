@@ -37,8 +37,9 @@ silently failing. See [docs/platform-support.md](docs/platform-support.md).
 - Frozen-screen overlay with crosshair, size label, and a floating mode bar
 - Capture delay (3 / 5 / 10 seconds)
 - Automatic copy to clipboard and optional save
-- Editor: preview, crop, pen, highlighter, eraser, ruler, undo/redo, fit or 1:1
-  zoom
+- Editor: scrollable preview with fit/100%/Ctrl+wheel zoom, crop, pen,
+  highlighter and rectangle/ellipse outlines with colour, width and pattern,
+  eraser, ruler, undo/redo
 - OCR from the editor, copied straight to the clipboard
 - Global shortcut and StatusNotifierItem tray icon on X11
 - `--resident` to start in the tray without capturing, `--no-resident` for
