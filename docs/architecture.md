@@ -106,6 +106,31 @@ veil plus a cut-out, so the selected pixels are literally the captured ones.
 - Wayland screencopy uses a dedicated `wayland-client` connection and blocking
   dispatch in the worker thread; the GTK connection is used only for surfaces.
 
+## Memory and window lifetime
+
+- One editor keeps the base image (RGBA) plus one cairo surface (ARGB32)
+  built once. Annotations are vectors drawn on top; a crop is a clip and a
+  translate, never a copy. Nothing rebuilds the surface while the editor is
+  open.
+- No callback registered on a widget may hold that widget, or an ancestor of
+  it, strongly. GTK already owns the hierarchy, so a strong capture closes a
+  cycle, the toplevel is never finalized, and the image stays alive. Use
+  `downgrade()`/`WeakRef` and `upgrade()` inside the callback, the pattern
+  the gtk-rs book documents. The same rule applies to the overlay window.
+- A window is closed through the window manager (`gtk_window_close` path):
+  `gtk_window_destroy()` drops the toplevel reference and finalizes the
+  hierarchy unless other references keep it alive. Destroying the X window
+  directly bypasses this and is not a valid test.
+- Large capture buffers must go back to the system when freed. glibc raises
+  its dynamic mmap threshold after the first big free, which leaves tens of
+  MB in the heap; `main` re-execs once with
+  `MALLOC_MMAP_THRESHOLD_=131072` to keep frames, frozen canvas, composed
+  image and editor surface on mmap.
+- Measured on X11 1x with two 1920×1080 outputs: ~61 MB PSS for the resident
+  process, ~+25 MB for an open editor, no growth per capture after the first.
+  GTK/Mesa stay mapped for the life of the process; the headless supervisor
+  phase exists to drop that cost by keeping the UI in a separate process.
+
 ## Security and robustness
 
 - Temporary files are created with mode 0600 in a private directory.

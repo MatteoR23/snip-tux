@@ -50,12 +50,14 @@ pub fn select(
     let bounds = virtual_bounds(&outputs).context("nothing to capture: no outputs")?;
 
     let canvas = compose_canvas(frames, bounds);
+    let (canvas_width, canvas_height) = canvas.dimensions();
     let texture = gdk4::MemoryTexture::new(
-        canvas.width() as i32,
-        canvas.height() as i32,
+        canvas_width as i32,
+        canvas_height as i32,
         gdk4::MemoryFormat::R8g8b8a8,
-        &glib::Bytes::from(canvas.as_raw().as_slice()),
-        canvas.width() as usize * 4,
+        // Hand the buffer to GDK instead of copying it a second time.
+        &glib::Bytes::from_owned(canvas.into_raw()),
+        canvas_width as usize * 4,
     );
 
     let picture = gtk4::Picture::for_paintable(&texture);
@@ -260,13 +262,19 @@ pub fn select(
     let outcome: Rc<RefCell<Option<Outcome>>> = Rc::new(RefCell::new(None));
     let main_loop = glib::MainLoop::new(None, false);
 
+    // The callbacks that finish the interaction are registered on widgets the
+    // window owns. Holding the window strongly here would make window → widget →
+    // callback → window a reference cycle, so the closed window could never be
+    // finalized and would keep the frozen canvas alive.
     let finish = {
         let main_loop = main_loop.clone();
         let outcome = Rc::clone(&outcome);
-        let window = window.clone();
+        let window = window.downgrade();
         move |result: Outcome| {
             *outcome.borrow_mut() = Some(result);
-            window.close();
+            if let Some(window) = window.upgrade() {
+                window.close();
+            }
             // `close()` alone is not enough when a WM exists: without an
             // explicit quit the process hangs in the nested loop (Phase 0).
             main_loop.quit();
@@ -361,7 +369,7 @@ pub fn select(
     let drag = gtk4::GestureDrag::new();
     drag.connect_drag_begin({
         let state = Rc::clone(&state);
-        let area = area.clone();
+        let area = area.downgrade();
         let press = Rc::clone(&press);
         let mode = Rc::clone(&mode);
         move |_, x, y| {
@@ -371,6 +379,9 @@ pub fn select(
             ) {
                 return;
             }
+            let Some(area) = area.upgrade() else {
+                return;
+            };
 
             press.set((x, y));
             state
@@ -381,7 +392,7 @@ pub fn select(
     });
     drag.connect_drag_update({
         let state = Rc::clone(&state);
-        let area = area.clone();
+        let area = area.downgrade();
         let update_label = update_label.clone();
         let press = Rc::clone(&press);
         let mode = Rc::clone(&mode);
@@ -392,6 +403,9 @@ pub fn select(
             ) {
                 return;
             }
+            let Some(area) = area.upgrade() else {
+                return;
+            };
 
             let (start_x, start_y) = press.get();
             let absolute = (
@@ -405,7 +419,7 @@ pub fn select(
     });
     drag.connect_drag_end({
         let state = Rc::clone(&state);
-        let area = area.clone();
+        let area = area.downgrade();
         let update_label = update_label.clone();
         let finish = finish.clone();
         let press = Rc::clone(&press);
@@ -417,6 +431,9 @@ pub fn select(
             ) {
                 return;
             }
+            let Some(area) = area.upgrade() else {
+                return;
+            };
 
             let (start_x, start_y) = press.get();
             let absolute = (
@@ -438,13 +455,16 @@ pub fn select(
     let motion = gtk4::EventControllerMotion::new();
     motion.connect_motion({
         let hover = Rc::clone(&hover);
-        let area = area.clone();
+        let area = area.downgrade();
         let update_label = update_label.clone();
         let mode = Rc::clone(&mode);
         move |_, x, y| {
             if mode.get() != SelectionMode::Window {
                 return;
             }
+            let Some(area) = area.upgrade() else {
+                return;
+            };
 
             let point = (x.round() as i32 + bounds.x, y.round() as i32 + bounds.y);
             let found = candidates

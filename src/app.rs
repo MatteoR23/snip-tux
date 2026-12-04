@@ -16,6 +16,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use gtk4::prelude::*;
+use image::RgbaImage;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 
@@ -376,16 +377,28 @@ fn finish(
     style: Rc<RefCell<EditorConfig>>,
     saver: Rc<StyleSaver>,
 ) {
-    if config.after_capture.copy {
-        if let Err(error) = clipboard::copy_image(&document.render()) {
-            tracing::warn!("could not copy to the clipboard: {error:#}");
+    // Render once: the save borrows the image, the clipboard takes ownership
+    // of the same buffer, and the editor keeps the document.
+    let mut rendered = if config.after_capture.copy || config.after_capture.auto_save {
+        Some(document.render())
+    } else {
+        None
+    };
+
+    if config.after_capture.auto_save {
+        if let Some(image) = rendered.as_ref() {
+            match save_image(image, config) {
+                Ok(path) => eprintln!("saved: {}", path.display()),
+                Err(error) => eprintln!("error: saving failed: {error:#}"),
+            }
         }
     }
 
-    if config.after_capture.auto_save {
-        match save_document(&document, config) {
-            Ok(path) => eprintln!("saved: {}", path.display()),
-            Err(error) => eprintln!("error: saving failed: {error:#}"),
+    if config.after_capture.copy {
+        if let Some(image) = rendered.take() {
+            if let Err(error) = clipboard::copy_image(image) {
+                tracing::warn!("could not copy to the clipboard: {error:#}");
+            }
         }
     }
 
@@ -401,7 +414,7 @@ fn finish(
     }
 }
 
-fn save_document(document: &Document, config: &Config) -> Result<PathBuf> {
+fn save_image(image: &RgbaImage, config: &Config) -> Result<PathBuf> {
     let now = glib::DateTime::now_local()?;
     let path = export::unique_path(&export::target_path(
         &config.save.directory_path(),
@@ -410,12 +423,7 @@ fn save_document(document: &Document, config: &Config) -> Result<PathBuf> {
         &now,
     ));
 
-    export::save(
-        &document.render(),
-        &path,
-        config.save.format,
-        config.save.jpeg_quality,
-    )?;
+    export::save(image, &path, config.save.format, config.save.jpeg_quality)?;
     Ok(path)
 }
 

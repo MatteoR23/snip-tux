@@ -225,7 +225,40 @@ fn init_tracing() {
         .try_init();
 }
 
+/// Pin glibc's mmap threshold before the allocator is initialized.
+///
+/// A capture allocates several full-screen buffers (frames, frozen canvas,
+/// composed image, editor surface). glibc raises its dynamic mmap threshold
+/// after the first big free, so later buffers come from the heap and freeing
+/// them no longer returns the memory to the system: measured, the resident
+/// plateau after an editor closes is ~147 MB, against ~84 MB with the
+/// threshold pinned. The variable is read at the first malloc, so
+/// `glib::setenv` inside `main` is too late; re-exec once with it set.
+#[cfg(unix)]
+fn pin_malloc_tuning() {
+    use std::os::unix::process::CommandExt;
+
+    const VAR: &str = "MALLOC_MMAP_THRESHOLD_";
+    if std::env::var_os(VAR).is_some() {
+        return;
+    }
+
+    let Ok(executable) = std::env::current_exe() else {
+        return;
+    };
+
+    let error = std::process::Command::new(executable)
+        .args(std::env::args_os().skip(1))
+        .env(VAR, "131072")
+        .exec();
+    eprintln!("warning: could not re-exec to pin the allocator: {error}");
+}
+
+#[cfg(not(unix))]
+fn pin_malloc_tuning() {}
+
 fn main() -> ExitCode {
+    pin_malloc_tuning();
     init_tracing();
     let cli = Cli::parse();
     let config_path = cli.config.clone().unwrap_or_else(default_config_path);

@@ -10,7 +10,10 @@ use gtk4::prelude::*;
 use image::RgbaImage;
 
 /// Put an RGBA image on the clipboard.
-pub fn copy_image(image: &RgbaImage) -> Result<()> {
+///
+/// The image is taken by value so its buffer can back the texture without a
+/// second full-size copy.
+pub fn copy_image(image: RgbaImage) -> Result<()> {
     let (width, height) = image.dimensions();
     if width == 0 || height == 0 {
         bail!("nothing to copy: the image is empty");
@@ -22,7 +25,7 @@ pub fn copy_image(image: &RgbaImage) -> Result<()> {
         width as i32,
         height as i32,
         gdk4::MemoryFormat::R8g8b8a8,
-        &glib::Bytes::from(image.as_raw().as_slice()),
+        &glib::Bytes::from_owned(image.into_raw()),
         width as usize * 4,
     );
 

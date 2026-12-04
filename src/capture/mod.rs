@@ -10,7 +10,7 @@
 //! `docs/architecture.md` are applied.
 
 use anyhow::Result;
-use image::{Rgba, RgbaImage, imageops};
+use image::{GenericImageView, Rgba, RgbaImage, imageops};
 
 use crate::display::{Output, Rect, Transform, plan_export};
 
@@ -201,26 +201,31 @@ pub fn compose_selection(
             continue;
         }
 
-        let cropped =
-            imageops::crop_imm(&image, source_x, source_y, source_width, source_height).to_image();
+        // Keep the crop a view: turning it into an image here would copy the
+        // whole tile for nothing.
+        let cropped = imageops::crop_imm(&image, source_x, source_y, source_width, source_height);
 
-        let placed = if (cropped.width(), cropped.height()) != (tile.dest.width, tile.dest.height) {
-            imageops::resize(
-                &cropped,
+        if (cropped.width(), cropped.height()) != (tile.dest.width, tile.dest.height) {
+            let resized = imageops::resize(
+                &*cropped,
                 tile.dest.width.max(1),
                 tile.dest.height.max(1),
                 imageops::FilterType::Triangle,
-            )
+            );
+            imageops::replace(
+                &mut canvas,
+                &resized,
+                i64::from(tile.dest.x),
+                i64::from(tile.dest.y),
+            );
         } else {
-            cropped
-        };
-
-        imageops::replace(
-            &mut canvas,
-            &placed,
-            i64::from(tile.dest.x),
-            i64::from(tile.dest.y),
-        );
+            imageops::replace(
+                &mut canvas,
+                &*cropped,
+                i64::from(tile.dest.x),
+                i64::from(tile.dest.y),
+            );
+        }
     }
 
     Some(Composition {

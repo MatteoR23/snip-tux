@@ -203,7 +203,9 @@ impl StylePopover {
             button.connect_clicked({
                 let config = Rc::clone(&config);
                 let on_commit = Rc::clone(&on_commit);
-                let refresh = Rc::clone(&refresh);
+                // `refresh` owns the swatch buttons, so a strong reference from
+                // a button back to it would make the popover subtree immortal.
+                let refresh = Rc::downgrade(&refresh);
                 move |_| {
                     let snapshot = {
                         let mut config = config.borrow_mut();
@@ -211,7 +213,9 @@ impl StylePopover {
                         config.clone()
                     };
                     on_commit(snapshot);
-                    refresh();
+                    if let Some(refresh) = refresh.upgrade() {
+                        refresh();
+                    }
                 }
             });
         }
@@ -219,9 +223,12 @@ impl StylePopover {
         custom.connect_clicked({
             let config = Rc::clone(&config);
             let on_commit = Rc::clone(&on_commit);
-            let refresh = Rc::clone(&refresh);
+            let refresh = Rc::downgrade(&refresh);
             let custom_color = Rc::clone(&custom_color);
-            let parent = parent.clone().upcast::<gtk4::Window>();
+            // The menu button that owns this popover lives inside `parent`, so
+            // a strong reference here would keep the toplevel in a cycle and
+            // the whole editor alive after close.
+            let parent = parent.clone().upcast::<gtk4::Window>().downgrade();
 
             move |_| {
                 let initial = color_of(&config.borrow(), tool);
@@ -239,11 +246,12 @@ impl StylePopover {
 
                 let config = Rc::clone(&config);
                 let on_commit = Rc::clone(&on_commit);
-                let refresh = Rc::clone(&refresh);
+                let refresh = refresh.clone();
                 let custom_color = Rc::clone(&custom_color);
 
+                let parent = parent.upgrade();
                 dialog.choose_rgba(
-                    Some(&parent),
+                    parent.as_ref(),
                     Some(&initial),
                     None::<&gio::Cancellable>,
                     move |result| {
@@ -263,7 +271,9 @@ impl StylePopover {
                             config.clone()
                         };
                         on_commit(snapshot);
-                        refresh();
+                        if let Some(refresh) = refresh.upgrade() {
+                            refresh();
+                        }
                     },
                 );
             }
@@ -308,8 +318,14 @@ impl StylePopover {
         }
 
         close.connect_clicked({
-            let popover = popover.clone();
-            move |_| popover.popdown()
+            // The button lives inside the popover: a strong reference here
+            // would keep the popover (and its widgets) alive forever.
+            let popover = popover.downgrade();
+            move |_| {
+                if let Some(popover) = popover.upgrade() {
+                    popover.popdown();
+                }
+            }
         });
 
         // Values can change elsewhere (the ruler edits the pen style), so the

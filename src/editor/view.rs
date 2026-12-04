@@ -66,8 +66,10 @@ struct State {
 
 impl State {
     fn image_size(&self) -> (u32, u32) {
-        let base = self.document.cropped_base();
-        base.dimensions()
+        // Reading the size must never touch the pixels: this runs on every
+        // draw and on every pointer event, and `cropped_base` clones the whole
+        // image.
+        self.document.output_size()
     }
 
     fn crop_origin(&self) -> (f64, f64) {
@@ -77,10 +79,37 @@ impl State {
         }
     }
 
-    /// Rebuild the cached surface after any pixel change (crop, undo, …).
-    fn refresh_surface(&mut self) {
-        let base = self.document.cropped_base();
-        self.surface = surface_from(&base);
+    /// Build the surface from the base image, once per editor.
+    ///
+    /// Annotations are vectors drawn on top and the crop is a view, so the
+    /// pixels never change while the editor is open.
+    fn build_surface(&mut self) {
+        self.surface = surface_from(&self.document);
+    }
+}
+
+/// A handle to the preview state, for callbacks that outlive the widgets.
+///
+/// A `Preview` stores its callbacks and keeps its widgets alive. A callback
+/// that needs to read the document must hold this handle instead: the state
+/// never references the callbacks, so the handle cannot form a reference
+/// cycle that would keep the editor (and its image) alive after close.
+#[derive(Clone)]
+pub struct StateHandle {
+    state: Rc<RefCell<State>>,
+}
+
+impl StateHandle {
+    pub fn output_size(&self) -> (u32, u32) {
+        self.state.borrow().document.output_size()
+    }
+
+    pub fn can_undo(&self) -> bool {
+        self.state.borrow().document.annotations().can_undo()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        self.state.borrow().document.annotations().can_redo()
     }
 }
 
@@ -227,7 +256,8 @@ pub fn to_argb32(image: &RgbaImage) -> Vec<u8> {
     data
 }
 
-fn surface_from(image: &RgbaImage) -> Option<ImageSurface> {
+fn surface_from(document: &Document) -> Option<ImageSurface> {
+    let image = document.base();
     let (width, height) = image.dimensions();
     if width == 0 || height == 0 {
         return None;
@@ -300,7 +330,7 @@ impl Preview {
             text_start: None,
             text_preview: None,
         }));
-        state.borrow_mut().refresh_surface();
+        state.borrow_mut().build_surface();
 
         let area = gtk4::DrawingArea::new();
         area.set_hexpand(true);
@@ -331,11 +361,17 @@ impl Preview {
                 cr.rectangle(0.0, 0.0, f64::from(width), f64::from(height));
                 let _ = cr.fill();
 
+                let (origin_x, origin_y) = state.crop_origin();
                 if let Some(surface) = &state.surface {
+                    let (out_width, out_height) = state.image_size();
                     let _ = cr.save();
                     cr.translate(geometry.offset.0, geometry.offset.1);
                     cr.scale(geometry.scale, geometry.scale);
-                    if cr.set_source_surface(surface, 0.0, 0.0).is_ok() {
+                    // The surface holds the uncropped base: a crop is a view,
+                    // so it is clipped and shifted here instead of copied.
+                    cr.rectangle(0.0, 0.0, f64::from(out_width), f64::from(out_height));
+                    cr.clip();
+                    if cr.set_source_surface(surface, -origin_x, -origin_y).is_ok() {
                         let _ = cr.paint();
                     }
                     let _ = cr.restore();
@@ -344,7 +380,6 @@ impl Preview {
                 // Annotations, translated by the crop origin. The path comes
                 // from `outline`, the same function the exporter rasterizes,
                 // so a shape looks identical in the preview and in the file.
-                let (origin_x, origin_y) = state.crop_origin();
                 let draw = |stroke: &Stroke| {
                     let opacity = stroke.opacity;
                     let (r, g, b) = stroke.color.components();
@@ -454,9 +489,12 @@ impl Preview {
         let drag = gtk4::GestureDrag::new();
         drag.connect_drag_begin({
             let state = Rc::clone(&state);
-            let area = area.clone();
+            let area = area.downgrade();
             let press = Rc::clone(&press);
             move |_, x, y| {
+                let Some(area) = area.upgrade() else {
+                    return;
+                };
                 let mut state = state.borrow_mut();
                 let point = widget_to_image(&state, &area, x, y);
                 tracing::debug!(?point, tool = ?state.tool, "drag begin");
@@ -523,9 +561,12 @@ impl Preview {
         });
         drag.connect_drag_update({
             let state = Rc::clone(&state);
-            let area = area.clone();
+            let area = area.downgrade();
             let press = Rc::clone(&press);
             move |_, offset_x, offset_y| {
+                let Some(area) = area.upgrade() else {
+                    return;
+                };
                 let mut state = state.borrow_mut();
                 let Some((start_x, start_y)) = press.borrow().to_owned() else {
                     return;
@@ -582,11 +623,14 @@ impl Preview {
         });
         drag.connect_drag_end({
             let state = Rc::clone(&state);
-            let area = area.clone();
+            let area = area.downgrade();
             let on_change = Rc::clone(&on_change);
             let on_text = Rc::clone(&on_text);
             let press = Rc::clone(&press);
             move |_, offset_x, offset_y| {
+                let Some(area) = area.upgrade() else {
+                    return;
+                };
                 let mut state = state.borrow_mut();
                 let mut text_invalidated = false;
                 let Some((start_x, start_y)) = press.borrow().to_owned() else {
@@ -644,7 +688,6 @@ impl Preview {
                     Tool::Crop => {
                         if let Some(crop) = state.crop_preview.take() {
                             if !crop.is_empty() && state.document.set_crop(crop) {
-                                state.refresh_surface();
                                 resize_for_zoom(&area, state.zoom, state.image_size());
                                 // A crop moves every pixel, so the text boxes
                                 // no longer point at the same content.
@@ -679,9 +722,12 @@ impl Preview {
         let keys = gtk4::EventControllerKey::new();
         keys.connect_key_pressed({
             let state = Rc::clone(&state);
-            let area = area.clone();
+            let area = area.downgrade();
             let on_change = Rc::clone(&on_change);
             move |_, key, _, modifier| {
+                let Some(area) = area.upgrade() else {
+                    return glib::Propagation::Proceed;
+                };
                 let ctrl = modifier.contains(gdk4::ModifierType::CONTROL_MASK);
                 if ctrl && (key == gdk4::Key::z || key == gdk4::Key::Z) {
                     let undone = if modifier.contains(gdk4::ModifierType::SHIFT_MASK) {
@@ -689,7 +735,6 @@ impl Preview {
                     } else {
                         state.borrow_mut().document.annotations_mut().undo()
                     };
-                    state.borrow_mut().refresh_surface();
                     area.queue_draw();
                     if undone {
                         notify_all(&on_change);
@@ -709,8 +754,8 @@ impl Preview {
         }
         {
             let state = Rc::clone(&state);
-            let target = area.clone();
-            let scrolled = scrolled.clone();
+            let target = area.downgrade();
+            let scrolled = scrolled.downgrade();
             let pointer = Rc::clone(&pointer);
             let on_zoom = Rc::clone(&on_zoom);
             let scroll =
@@ -722,6 +767,9 @@ impl Preview {
                 {
                     return glib::Propagation::Proceed;
                 }
+                let (Some(target), Some(scrolled)) = (target.upgrade(), scrolled.upgrade()) else {
+                    return glib::Propagation::Stop;
+                };
 
                 let steps = if dy < 0.0 { 1 } else { -1 };
                 let zoom = zoom_by(&target, &scrolled, &state, &pointer, steps);
@@ -770,6 +818,13 @@ impl Preview {
         &self.scrolled
     }
 
+    /// A handle to the state for callbacks that must not keep the widgets alive.
+    pub fn handle(&self) -> StateHandle {
+        StateHandle {
+            state: Rc::clone(&self.state),
+        }
+    }
+
     pub fn set_tool(&self, tool: Tool) {
         // Picking a drawing tool leaves text mode: the two interactions share
         // the same drag and only one can own it.
@@ -809,7 +864,6 @@ impl Preview {
     pub fn undo(&self) -> bool {
         self.clear_text();
         let changed = self.state.borrow_mut().document.annotations_mut().undo();
-        self.state.borrow_mut().refresh_surface();
         self.area.queue_draw();
         self.notify();
         changed
@@ -818,7 +872,6 @@ impl Preview {
     pub fn redo(&self) -> bool {
         self.clear_text();
         let changed = self.state.borrow_mut().document.annotations_mut().redo();
-        self.state.borrow_mut().refresh_surface();
         self.area.queue_draw();
         self.notify();
         changed
@@ -829,7 +882,6 @@ impl Preview {
         let mut state = self.state.borrow_mut();
         let had = state.document.crop_rect().is_some();
         state.document.clear_crop();
-        state.refresh_surface();
         resize_for_zoom(&self.area, state.zoom, state.image_size());
         drop(state);
         self.area.queue_draw();
@@ -843,7 +895,6 @@ impl Preview {
         let mut state = self.state.borrow_mut();
         let had = !state.document.annotations().is_empty();
         state.document.annotations_mut().clear();
-        state.refresh_surface();
         drop(state);
         self.area.queue_draw();
         self.notify();
@@ -900,7 +951,7 @@ impl Preview {
     }
 
     pub fn copy_to_clipboard(&self) -> Result<()> {
-        crate::clipboard::copy_image(&self.rendered())
+        crate::clipboard::copy_image(self.rendered())
     }
 
     pub fn save(&self, config: &Config) -> Result<PathBuf> {

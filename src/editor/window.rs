@@ -230,8 +230,13 @@ pub fn open(
 
     // --- wiring ------------------------------------------------------
     let toast = {
-        let toasts = toasts.clone();
+        // The buttons that show a toast are children of this overlay. A strong
+        // reference would make the whole body (and the preview) immortal.
+        let toasts = toasts.downgrade();
         move |text: String| {
+            let Some(toasts) = toasts.upgrade() else {
+                return;
+            };
             let toast = adw::Toast::new(&text);
             toast.set_timeout(2);
             toasts.add_toast(toast);
@@ -269,9 +274,12 @@ pub fn open(
     {
         let preview = preview.clone();
         let toast = toast.clone();
-        let popover = popover.clone();
+        // Reset crop is inside the popover: the reference must be weak.
+        let popover = popover.downgrade();
         reset_crop.connect_clicked(move |_| {
-            popover.popdown();
+            if let Some(popover) = popover.upgrade() {
+                popover.popdown();
+            }
             if preview.clear_crop() {
                 toast("Crop reset".to_owned());
             } else {
@@ -282,9 +290,12 @@ pub fn open(
     {
         let preview = preview.clone();
         let toast = toast.clone();
-        let popover = popover.clone();
+        // Clear annotations is inside the popover: the reference must be weak.
+        let popover = popover.downgrade();
         clear_annotations.connect_clicked(move |_| {
-            popover.popdown();
+            if let Some(popover) = popover.upgrade() {
+                popover.popdown();
+            }
             if preview.clear_annotations() {
                 toast("Annotations cleared".to_owned());
             } else {
@@ -297,7 +308,9 @@ pub fn open(
         let toast = toast.clone();
         let language = config.ocr.language.clone();
         let running = Rc::new(Cell::new(false));
-        let button = text_action.clone();
+        // The handler is stored on the button itself: holding it strongly
+        // would make the button (and the whole preview) immortal.
+        let button = text_action.downgrade();
         text_action.connect_clicked(move |_| {
             if preview.has_text() {
                 preview.clear_text();
@@ -309,7 +322,9 @@ pub fn open(
 
             // Annotations are part of what the user sees, so they are part of
             // what OCR reads: a highlight must not change the pixels.
-            button.set_sensitive(false);
+            if let Some(button) = button.upgrade() {
+                button.set_sensitive(false);
+            }
             toast("Reading text…".to_owned());
             let receiver = ocr::spawn(preview.rendered(), language.clone());
             glib::timeout_add_local(Duration::from_millis(40), {
@@ -320,13 +335,17 @@ pub fn open(
                 move || match receiver.try_recv() {
                     Ok(Ok(recognized)) if recognized.words.is_empty() => {
                         running.set(false);
-                        button.set_sensitive(true);
+                        if let Some(button) = button.upgrade() {
+                            button.set_sensitive(true);
+                        }
                         toast("No text found".to_owned());
                         glib::ControlFlow::Break
                     }
                     Ok(Ok(recognized)) => {
                         running.set(false);
-                        button.set_sensitive(true);
+                        if let Some(button) = button.upgrade() {
+                            button.set_sensitive(true);
+                        }
                         let words = recognized.words.len();
                         preview.set_text(recognized);
                         toast(format!("{words} words · drag to select"));
@@ -334,14 +353,18 @@ pub fn open(
                     }
                     Ok(Err(error)) => {
                         running.set(false);
-                        button.set_sensitive(true);
+                        if let Some(button) = button.upgrade() {
+                            button.set_sensitive(true);
+                        }
                         toast(format!("OCR failed: {error:#}"));
                         glib::ControlFlow::Break
                     }
                     Err(std::sync::mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
                     Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                         running.set(false);
-                        button.set_sensitive(true);
+                        if let Some(button) = button.upgrade() {
+                            button.set_sensitive(true);
+                        }
                         toast("OCR stopped unexpectedly".to_owned());
                         glib::ControlFlow::Break
                     }
@@ -367,14 +390,21 @@ pub fn open(
         });
     }
     {
-        let copy_text = copy_text.clone();
-        let text_action = text_action.clone();
+        // Same rule as `connect_changed`: these buttons hold a Preview in
+        // their own handlers, so the callback stored in the Preview must refer
+        // to them weakly.
+        let copy_text = copy_text.downgrade();
+        let text_action = text_action.downgrade();
         preview.connect_text_mode(move |active| {
-            copy_text.set_visible(active);
-            if active {
-                text_action.add_css_class("suggested-action");
-            } else {
-                text_action.remove_css_class("suggested-action");
+            if let Some(copy_text) = copy_text.upgrade() {
+                copy_text.set_visible(active);
+            }
+            if let Some(text_action) = text_action.upgrade() {
+                if active {
+                    text_action.add_css_class("suggested-action");
+                } else {
+                    text_action.remove_css_class("suggested-action");
+                }
             }
         });
     }
@@ -432,15 +462,26 @@ pub fn open(
         });
     }
     {
-        let changed = preview.clone();
-        let title = title.clone();
-        let undo = undo.clone();
-        let redo = redo.clone();
+        // The callback is stored inside the Preview. Capturing a Preview here
+        // would make Preview → callback → Preview a cycle, keeping the state
+        // and the image alive after the window is closed. The buttons must be
+        // weak too: their own handlers hold a Preview, so a strong reference
+        // here closes the loop through them.
+        let changed = preview.handle();
+        let title = title.downgrade();
+        let undo = undo.downgrade();
+        let redo = redo.downgrade();
         preview.connect_changed(move || {
             let (width, height) = changed.output_size();
-            title.set_subtitle(&format!("{width} × {height} px"));
-            undo.set_sensitive(changed.can_undo());
-            redo.set_sensitive(changed.can_redo());
+            if let Some(title) = title.upgrade() {
+                title.set_subtitle(&format!("{width} × {height} px"));
+            }
+            if let Some(undo) = undo.upgrade() {
+                undo.set_sensitive(changed.can_undo());
+            }
+            if let Some(redo) = redo.upgrade() {
+                redo.set_sensitive(changed.can_redo());
+            }
         });
     }
 
