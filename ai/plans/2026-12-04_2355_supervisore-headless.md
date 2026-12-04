@@ -1,10 +1,10 @@
-# Supervisore headless: tray e hotkey senza GTK
+# Supervisore headless (X11): tray e hotkey senza GTK
 
 ## Stato avanzamento
 
 - Stato: pronto
 - Avanzamento: 0/5 passi (0%)
-- Ultimo aggiornamento: 2026-12-04 2355
+- Ultimo aggiornamento: 2026-12-05 0006
 - In corso: —
 - Bloccato da: —
 - Prossima azione: attendere l'ok dell'autore, poi S1
@@ -28,6 +28,11 @@ La fase precedente ha portato il processo residente da 491 MB a 61 MB di PSS,
 ma GTK, libadwaita e Mesa restano inizializzati per tutta la vita del processo:
 dopo la prima cattura il plateau è ~85 MB e non scende, perché librerie e
 contesti GL non si scaricano.
+
+Questa fase vale per **X11** (XFCE e GNOME Xorg). La variante GNOME Wayland —
+dove il tray non è visibile senza estensione, l'hotkey passa da
+`GlobalShortcuts` e il clipboard non ha `SAVE_TARGETS` — è il passo G8 del
+piano `2026-12-01_0031_gnome-support.md`, non un'estensione di questa fase.
 
 Obiettivo: il processo residente deve contenere solo tray, hotkey e config.
 La UI GTK nasce solo quando serve una cattura e muore quando l'editor si
@@ -80,10 +85,12 @@ Single instance:
 - UI: app id esistente, una sola cattura alla volta come oggi;
 - un secondo `--resident` esce senza toccare tray e hotkey.
 
-Clipboard: la UI chiama `Clipboard::store_async` prima di uscire. Con un
-clipboard manager (presente sulla sessione dell'autore) la selezione viene
-adottata e il processo può morire. Senza manager si stampa un warning: è lo
-stesso limite di `--no-resident` oggi, nessuna regressione.
+Clipboard: su X11 GDK chiama già `gdk_clipboard_store_async()` allo shutdown di
+`GtkApplication`, quindi la selezione passa al clipboard manager via
+`SAVE_TARGETS` senza codice nuovo. La UI non riscrive il meccanismo: S4
+verifica l'handoff e aggiunge un'attesa esplicita solo se la corsa con l'uscita
+perde l'immagine. Senza manager si stampa un warning: è lo stesso limite di
+`--no-resident` oggi, nessuna regressione.
 
 ## 4. Decisioni
 
@@ -97,8 +104,11 @@ stesso limite di `--no-resident` oggi, nessuna regressione.
 | Tray e hotkey | solo nel supervisore; `ensure_resident` sparisce dalla UI |
 | Lancio UI | `gio::Subprocess` con `--no-resident` e gli argomenti correnti |
 | Attivazione durante una cattura | ignorata dal supervisore |
-| Uscita UI | dopo l'editor, dopo `store_async`; nessun processo residuo |
+| Uscita UI | dopo l'editor; su X11 il clipboard passa al manager con lo store automatico di `GtkApplication`; nessun processo residuo |
 | Errori di config nel supervisore | stderr ed exit, niente finestra GTK |
+| Piattaforma | X11; Wayland è G8 del piano GNOME |
+| Clipboard X11 | `store_async` è già chiamata da `GtkApplication` allo shutdown (backend X11, `SAVE_TARGETS`); S4 verifica, non riscrive |
+| Wayland | fuori scope: niente tray SNI su GNOME stock, hotkey da `GlobalShortcuts`, clipboard senza `SAVE_TARGETS` |
 
 ## 5. Passi operativi
 
@@ -124,20 +134,25 @@ stesso limite di `--no-resident` oggi, nessuna regressione.
 
 - `build_child_args(startup) -> Vec<String>`: `--no-resident`, `--mode`,
   `--delay`, `--no-editor`, `--config`, con test unitario.
-- `spawn_capture`: `std::process::Command` verso `current_exe`, figlio
-  tracciato con `gio::Subprocess`/`wait_async`. Una guardia `Cell<bool>`
-  impedisce due catture contemporanee.
+- `spawn_capture`: figlio creato con `gio::Subprocess` (argv costruito da
+  `current_exe` e `build_child_args`) e seguito con `wait_async`. Una guardia
+  `Cell<bool>` impedisce due catture contemporanee.
 - Tray: «Capture» lancia; «Quit» chiude il loop. Hotkey: lancia.
 - `--resident` non cattura all'avvio, come oggi.
 
-### S4 — Clipboard e uscita
+### S4 — Clipboard e uscita (X11)
 
-- `clipboard::copy_image` chiama `store_async` prima di lasciare il processo
-  morire; il callback gestisce l'errore senza bloccare l'uscita.
-- Rilevare il clipboard manager con `x11rb` (`CLIPBOARD_MANAGER` owner): se
-  manca, `eprintln!` con la spiegazione.
-- Verificare il percorso: cattura → copia → editor chiuso → processo UI
-  assente → immagine ancora incollabile.
+- Su X11 GDK4 chiama già `gdk_clipboard_store_async()` allo shutdown di
+  `GtkApplication`: la selezione passa al clipboard manager via
+  `SAVE_TARGETS` e il processo può morire. S4 verifica che avvenga; aggiunge
+  una chiamata esplicita con attesa solo se la corsa con l'uscita perde
+  l'immagine.
+- Rilevare il manager con `x11rb` (`CLIPBOARD_MANAGER` owner): se manca,
+  `eprintln!` con la spiegazione e nessuna promessa di persistenza.
+- Su Wayland `store_async` non è implementato dal backend GDK: non è un caso
+  di questa fase, è G8 del piano GNOME.
+- Verificare: cattura → copia → editor chiuso → processo UI assente → immagine
+  ancora incollabile.
 
 ### S5 — Verifica e chiusura
 
@@ -168,6 +183,8 @@ stesso limite di `--no-resident` oggi, nessuna regressione.
       nessuna API oltre GTK 4.18 / libadwaita 1.7.
 - [ ] Packaging invariato: un solo eseguibile, autostart già corretto.
 - [ ] Prova manuale X11 1x e 2x registrata nel piano.
+- [ ] La fase non promette Wayland: tray, hotkey e clipboard restano X11; il
+      caso GNOME è in G8 del piano `2026-12-01_0031_gnome-support.md`.
 
 ## 7. Rischi e fallback
 
@@ -180,9 +197,13 @@ stesso limite di `--no-resident` oggi, nessuna regressione.
 | Cambio di default CLI: `snip-tux` non lascia più il tray | documentato nel README; il tray arriva dall'autostart `--resident` |
 | Due supervisori per una corsa sul nome D-Bus | solo il primary owner prosegue, gli altri escono |
 | Il quit dal tray mentre un editor è aperto confonde | il figlio resta vivo e salva; documentato |
+| Su GNOME Wayland il tray SNI non è visibile e il clipboard non ha `SAVE_TARGETS` | fuori scope: G8 del piano GNOME decide tray, hotkey e clipboard Wayland |
 
 ## 8. Prossime mosse
 
 A fase chiusa: aggiornare la descrizione «lightweight» con il budget reale e
 valutare la fase D opzionale (nessun processo residente, 0 MB a riposo) come
 scelta di configurazione, non come default.
+
+La variante Wayland (tray, `GlobalShortcuts`, clipboard owner, portale) è G8
+del piano GNOME, non un'estensione di questa fase.
