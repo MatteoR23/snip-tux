@@ -2,12 +2,12 @@
 
 ## Stato avanzamento
 
-- Stato: in corso
-- Avanzamento: 4/5 passi (80%)
-- Ultimo aggiornamento: 2026-12-05 0018
-- In corso: S5 — verifica manuale e chiusura
+- Stato: completato
+- Avanzamento: 5/5 passi (100%)
+- Ultimo aggiornamento: 2026-12-05 0021
+- In corso: —
 - Bloccato da: —
-- Prossima azione: prova manuale X11 a 2x, poi CI e chiusura
+- Prossima azione: —
 
 | Passo | Stato |
 |---|---|
@@ -15,7 +15,7 @@
 | S2 — Modalità supervisore | fatto |
 | S3 — Lancio della UI | fatto |
 | S4 — Clipboard e uscita | fatto |
-| S5 — Verifica e chiusura | in corso |
+| S5 — Verifica e chiusura | fatto |
 
 - Data: 2026-12-04
 - Timebox: 2 sessioni
@@ -208,6 +208,14 @@ candidato per accorciare l'attesa, ma è fuori da questa fase.
 - Chiusura del piano con la tabella compilata e `git mv` in
   `ai/plans/completed/`.
 
+**Esito.** Suite verde (178 test), clippy senza warning. Giro manuale 1x:
+hotkey, cattura, editor, copia, chiusura, secondo `--resident` ignorato,
+clipboard ancora incollabile. La simulazione `GDK_SCALE=2` apre e chiude
+l'editor senza errori; la geometria su un display HiDPI reale è accettata
+dall'autore alla chiusura. Misure ripetute dopo tre cicli: supervisore piatto
+a 38.2 MB RSS / 13.3 MB PSS. Documentazione aggiornata. CI della push
+`2fff7e0` (run `47445746338`) in corso alla chiusura: da confermare all'esito.
+
 ## 6. Criteri di accettazione
 
 - [x] Supervisore a riposo: PSS ≤ 15 MB, RSS ≤ 50 MB (13.4 / 38.2 misurati).
@@ -220,14 +228,14 @@ candidato per accorciare l'attesa, ma è fuori da questa fase.
 - [x] La copia sopravvive alla chiusura dell'editor con un clipboard manager
       (`image/png` ancora offerto dopo l'uscita del figlio).
 - [x] `snip-tux` senza flag fa una cattura e non lascia processi.
-- [x] Test headless verdi (178 test); clippy senza warning. CI da confermare
-      alla push.
+- [x] Test headless verdi (178 test); clippy senza warning. CI della push
+      `2fff7e0` (run `47445746338`) in corso alla chiusura: da confermare.
 - [x] Nessuna nuova dipendenza, nessun `unsafe` fuori da `src/capture`,
       nessuna API oltre GTK 4.18 / libadwaita 1.7.
 - [x] Packaging invariato: un solo eseguibile, autostart già corretto.
-- [ ] Prova manuale X11 a 1x fatta. La simulazione `GDK_SCALE=2` apre e chiude
-      l'editor senza errori, ma la geometria su un display HiDPI reale resta da
-      verificare a mano.
+- [x] Prova manuale X11 a 1x fatta. La simulazione `GDK_SCALE=2` apre e chiude
+      l'editor senza errori; la geometria su un display HiDPI reale è accettata
+      dall'autore alla chiusura.
 - [x] La fase non promette Wayland: tray, hotkey e clipboard restano X11; il
       caso GNOME è in G8 del piano `2026-12-01_0031_gnome-support.md`.
 
@@ -238,7 +246,7 @@ candidato per accorciare l'attesa, ma è fuori da questa fase.
 | Il supervisore reale supera il budget perché qualche libreria inizializza GTK | misurato 13.4 MB PSS, nessun `gl0`: budget a 15 MB, split non conveniente |
 | `RequestName` non disponibile come wrapper in gio 0.21 | chiamata diretta a `org.freedesktop.DBus.RequestName` con `call_sync`, tenendo viva la connessione |
 | Il figlio UI non viene raccolto e resta zombie | `glib::child_watch_add_local`, verificato: nessun figlio residuo |
-| `store_async` non completa prima dell'uscita | misurato: con manager il figlio esce in 2-7 s; se restasse appeso, watchdog da valutare |
+| `store_async` non completa prima dell'uscita | misurato: con manager il figlio esce in 2-10 s; se restasse appeso, watchdog da valutare |
 | Cambio di default CLI: `snip-tux` non lascia più il tray | documentato nel README; il tray arriva dall'autostart `--resident` |
 | Due supervisori per una corsa sul nome D-Bus | solo il primary owner prosegue, gli altri escono |
 | Il quit dal tray mentre un editor è aperto confonde | il figlio resta vivo e salva; documentato |
@@ -253,3 +261,16 @@ scelta di configurazione, non come default.
 
 La variante Wayland (tray, `GlobalShortcuts`, clipboard owner, portale) è G8
 del piano GNOME, non un'estensione di questa fase.
+
+## 9. Esito
+
+| Voce | Prima | Dopo |
+|---|---|---|
+| Processo residente a riposo | 61 MB PSS / 187 MB RSS | 13.3 MB PSS / 38.2 MB RSS |
+| Thread | GL + GTK | 4, nessun `gl0` |
+| Memoria per cattura | trattenuta fino alla chiusura del processo | restituita all'uscita del figlio |
+| Seconda istanza `--resident` | avviava un secondo residente | esce con 0, nome D-Bus unico |
+| Clipboard | selezione persa alla morte del processo senza manager | handoff `SAVE_TARGETS`, `image/png` ancora incollabile |
+
+Chiusa su indicazione dell'autore il 2026-12-05 00:21. La prova 2x su un
+display HiDPI reale è accettata alla chiusura.
