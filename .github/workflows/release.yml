@@ -3,10 +3,20 @@ name: Release
 # A tag is the release switch: v0.1.0 builds the packages with the pinned
 # image and publishes them as release assets. Re-running a failed run is safe:
 # the publish step uploads with --clobber when the release already exists.
+#
+# `workflow_dispatch` publishes a tag that already exists. GitHub drops the
+# push event when a tag is deleted and recreated with the same name, and a
+# release must stay publishable when that happens.
 
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to publish, for example v0.2.1"
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -19,6 +29,8 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # The tag push event names the tag; a manual run names it in the input.
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
   packages-amd64:
@@ -27,6 +39,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
 
       - name: Log in to GHCR
         uses: docker/login-action@v4
@@ -62,6 +76,8 @@ jobs:
     continue-on-error: true
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
 
       - name: Log in to GHCR
         uses: docker/login-action@v4
@@ -95,21 +111,23 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
 
       # A release whose tag disagrees with the crate version is a mistake, not
       # a release: stop before anything is published.
       - name: Tag matches the crate version
         run: |
           crate=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          if [ "v${crate}" != "${GITHUB_REF_NAME}" ]; then
-            echo "::error::tag ${GITHUB_REF_NAME} does not match crate version v${crate}"
+          if [ "v${crate}" != "${RELEASE_TAG}" ]; then
+            echo "::error::tag ${RELEASE_TAG} does not match crate version v${crate}"
             exit 1
           fi
-          echo "tag ${GITHUB_REF_NAME} matches v${crate}"
+          echo "tag ${RELEASE_TAG} matches v${crate}"
 
       - name: Release notes exist
         run: |
-          notes="docs/releases/${GITHUB_REF_NAME#v}.md"
+          notes="docs/releases/${RELEASE_TAG#v}.md"
           if [ ! -f "${notes}" ]; then
             echo "::error::missing ${notes}: write the notes before tagging"
             exit 1
@@ -131,14 +149,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          notes="docs/releases/${GITHUB_REF_NAME#v}.md"
+          notes="docs/releases/${RELEASE_TAG#v}.md"
 
-          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
             echo "release exists, uploading assets"
-            gh release upload "${GITHUB_REF_NAME}" dist/* --clobber
+            gh release upload "${RELEASE_TAG}" dist/* --clobber
           else
-            gh release create "${GITHUB_REF_NAME}" dist/* \
-              --title "Snip Tux ${GITHUB_REF_NAME}" \
+            gh release create "${RELEASE_TAG}" dist/* \
+              --title "Snip Tux ${RELEASE_TAG}" \
               --notes-file "${notes}" \
               --verify-tag
           fi
