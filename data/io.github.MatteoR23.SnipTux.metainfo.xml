@@ -46,6 +46,15 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.2.1" date="2026-12-04" type="development">
+      <description>
+        <p>Editor styles, shapes, a scrolling canvas, and a working tray menu.</p>
+        <p>Pen, highlighter and shapes have colour, width and pattern in a
+        per-tool popover; rectangle and ellipse join the tools; undo and redo
+        follow the history; the canvas pans and zooms past 100%. The tray menu
+        now answers the dbusmenu version 3 group calls used by XFCE.</p>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-12-03" type="development">
       <description>
         <p>Second development release: OCR, global shortcut, and tray icon.</p>
