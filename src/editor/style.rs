@@ -1,8 +1,8 @@
-//! The editor style bar and its persistence.
+//! The per-tool style popover and its persistence.
 //!
-//! Colour, width and pattern belong to a tool, not to a stroke: the bar shows
-//! the values of whichever drawing tool is active and writes them back to the
-//! shared configuration, so the next capture starts where this one left off.
+//! Each drawing tool carries a small chevron next to its button; the popover it
+//! opens edits that tool only, so the title and the values always belong to the
+//! stroke about to be drawn. Nothing is always visible: the strip stays a strip.
 //!
 //! Persistence is debounced. Dragging the width slider would otherwise rewrite
 //! `config.toml` on every pixel; half a second after the last change is enough,
@@ -31,6 +31,9 @@ const PALETTE: [(&str, Color); 8] = [
     ("Purple", Color::rgb(0x91, 0x41, 0xac)),
 ];
 
+/// Width of a colour chip, in pixels.
+const SWATCH: i32 = 22;
+
 /// Widths a stroke can take, in image pixels.
 const MIN_WIDTH: f64 = 1.0;
 const MAX_WIDTH: f64 = 48.0;
@@ -38,29 +41,52 @@ const MAX_WIDTH: f64 = 48.0;
 /// How long the last style change waits before it reaches the disk.
 const SAVE_DELAY: Duration = Duration::from_millis(500);
 
-/// The style controls under the tool strip.
-pub struct StyleBar {
-    root: gtk4::Box,
-    refresh: Rc<dyn Fn(Tool)>,
+/// Whether `tool` draws something whose style the user can edit.
+pub fn has_style(tool: Tool) -> bool {
+    matches!(
+        tool,
+        Tool::Pen | Tool::Highlighter | Tool::Ruler | Tool::Rectangle | Tool::Ellipse
+    )
 }
 
-impl StyleBar {
+/// The style controls of one tool, inside a popover.
+pub struct StylePopover {
+    popover: gtk4::Popover,
+    refresh: Rc<dyn Fn()>,
+}
+
+impl StylePopover {
     pub fn new<W: IsA<gtk4::Window>>(
         parent: &W,
+        tool: Tool,
         config: Rc<RefCell<EditorConfig>>,
         on_commit: Rc<dyn Fn(EditorConfig)>,
     ) -> Self {
-        let root = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
-        root.add_css_class("snip-stylebar");
-        root.set_margin_start(6);
-        root.set_margin_end(6);
-        root.set_margin_top(4);
-        root.set_size_request(104, -1);
+        let popover = gtk4::Popover::new();
 
-        // --- colours -------------------------------------------------
+        let content = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
+        content.add_css_class("snip-style-popover");
+        // A fixed width keeps the popover compact; the slider and the pattern
+        // row below are sized explicitly as well, so the popover never depends
+        // on how much room the strip happens to have.
+        content.set_size_request(224, -1);
+
+        // --- header ----------------------------------------------------
+        let header = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+        let title = gtk4::Label::new(Some(tool_title(tool)));
+        title.add_css_class("snip-style-title");
+        title.set_halign(gtk4::Align::Start);
+        title.set_hexpand(true);
+        let close = ui::icon_button(ui::icons::Icon::Close, "Close");
+        close.add_css_class("flat");
+        close.add_css_class("snip-style-close");
+        header.append(&title);
+        header.append(&close);
+
+        // --- colours ---------------------------------------------------
         let grid = gtk4::Grid::new();
-        grid.set_row_spacing(2);
-        grid.set_column_spacing(2);
+        grid.set_row_spacing(3);
+        grid.set_column_spacing(3);
         grid.set_halign(gtk4::Align::Start);
 
         let mut swatches = Vec::with_capacity(PALETTE.len());
@@ -78,18 +104,19 @@ impl StyleBar {
         grid.attach(&custom, 0, 2, 4, 1);
         custom.set_halign(gtk4::Align::Start);
 
-        // --- width ---------------------------------------------------
+        // --- width -----------------------------------------------------
         let width =
             gtk4::Scale::with_range(gtk4::Orientation::Horizontal, MIN_WIDTH, MAX_WIDTH, 1.0);
         width.set_draw_value(true);
         width.set_value_pos(gtk4::PositionType::Bottom);
         width.set_digits(0);
-        width.set_hexpand(true);
+        width.set_size_request(200, -1);
         width.set_tooltip_text(Some("Stroke width"));
 
-        // --- pattern -------------------------------------------------
+        // --- pattern ---------------------------------------------------
         let pattern_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 2);
         pattern_row.set_homogeneous(true);
+        pattern_row.set_size_request(200, -1);
         let mut pattern_buttons = Vec::with_capacity(3);
         let mut group: Option<gtk4::ToggleButton> = None;
 
@@ -110,7 +137,6 @@ impl StyleBar {
             button.set_child(Some(&ui::icons::widget(icon)));
             button.set_tooltip_text(Some(label));
             button.add_css_class("flat");
-            button.set_hexpand(true);
             match &group {
                 Some(first) => button.set_group(Some(first)),
                 None => group = Some(button.clone()),
@@ -119,47 +145,31 @@ impl StyleBar {
             pattern_buttons.push((pattern, button));
         }
 
-        root.append(&grid);
-        root.append(&width);
-        root.append(&pattern_row);
+        content.append(&header);
+        content.append(&grid);
+        content.append(&width);
+        if has_pattern(tool) {
+            content.append(&pattern_row);
+        }
+        popover.set_child(Some(&content));
 
-        // --- state shared by the callbacks ---------------------------
-        let tool = Rc::new(Cell::new(Tool::Pen));
+        // --- state shared by the callbacks -----------------------------
         let syncing = Rc::new(Cell::new(false));
 
-        let refresh: Rc<dyn Fn(Tool)> = {
+        let refresh: Rc<dyn Fn()> = {
             let config = Rc::clone(&config);
-            let tool = Rc::clone(&tool);
             let syncing = Rc::clone(&syncing);
             let swatches = swatches.clone();
             let custom = custom.clone();
             let custom_color = Rc::clone(&custom_color);
             let width = width.clone();
-            let pattern_row = pattern_row.clone();
             let pattern_buttons = pattern_buttons.clone();
-            let root = root.clone();
 
-            Rc::new(move |next: Tool| {
-                tool.set(next);
-
-                let visible = matches!(
-                    next,
-                    Tool::Pen | Tool::Highlighter | Tool::Ruler | Tool::Rectangle | Tool::Ellipse
-                );
-                root.set_visible(visible);
-                if !visible {
-                    return;
-                }
-
+            Rc::new(move || {
                 let config = config.borrow();
-                let color = color_of(&config, next);
-                let width_value = width_of(&config, next);
-                let pattern = pattern_of(&config, next);
-                let has_pattern = matches!(
-                    next,
-                    Tool::Pen | Tool::Ruler | Tool::Rectangle | Tool::Ellipse
-                );
-                pattern_row.set_visible(has_pattern);
+                let color = color_of(&config, tool);
+                let width_value = width_of(&config, tool);
+                let pattern = pattern_of(&config, tool);
 
                 syncing.set(true);
                 width.set_value(f64::from(width_value));
@@ -187,36 +197,34 @@ impl StyleBar {
             })
         };
 
-        // --- callbacks ------------------------------------------------
+        // --- callbacks --------------------------------------------------
         for (color, button) in &swatches {
             let color = *color;
             button.connect_clicked({
                 let config = Rc::clone(&config);
-                let tool = Rc::clone(&tool);
                 let on_commit = Rc::clone(&on_commit);
                 let refresh = Rc::clone(&refresh);
                 move |_| {
                     let snapshot = {
                         let mut config = config.borrow_mut();
-                        set_color(&mut config, tool.get(), color);
+                        set_color(&mut config, tool, color);
                         config.clone()
                     };
                     on_commit(snapshot);
-                    refresh(tool.get());
+                    refresh();
                 }
             });
         }
 
         custom.connect_clicked({
             let config = Rc::clone(&config);
-            let tool = Rc::clone(&tool);
             let on_commit = Rc::clone(&on_commit);
             let refresh = Rc::clone(&refresh);
             let custom_color = Rc::clone(&custom_color);
             let parent = parent.clone().upcast::<gtk4::Window>();
 
             move |_| {
-                let initial = color_of(&config.borrow(), tool.get());
+                let initial = color_of(&config.borrow(), tool);
                 let dialog = gtk4::ColorDialog::builder()
                     .with_alpha(false)
                     .modal(true)
@@ -230,7 +238,6 @@ impl StyleBar {
                 );
 
                 let config = Rc::clone(&config);
-                let tool = Rc::clone(&tool);
                 let on_commit = Rc::clone(&on_commit);
                 let refresh = Rc::clone(&refresh);
                 let custom_color = Rc::clone(&custom_color);
@@ -252,11 +259,11 @@ impl StyleBar {
 
                         let snapshot = {
                             let mut config = config.borrow_mut();
-                            set_color(&mut config, tool.get(), color);
+                            set_color(&mut config, tool, color);
                             config.clone()
                         };
                         on_commit(snapshot);
-                        refresh(tool.get());
+                        refresh();
                     },
                 );
             }
@@ -264,7 +271,6 @@ impl StyleBar {
 
         width.connect_value_changed({
             let config = Rc::clone(&config);
-            let tool = Rc::clone(&tool);
             let on_commit = Rc::clone(&on_commit);
             let syncing = Rc::clone(&syncing);
             move |scale| {
@@ -274,7 +280,7 @@ impl StyleBar {
                 let value = scale.value().round().clamp(MIN_WIDTH, MAX_WIDTH) as u32;
                 let snapshot = {
                     let mut config = config.borrow_mut();
-                    set_width(&mut config, tool.get(), value);
+                    set_width(&mut config, tool, value);
                     config.clone()
                 };
                 on_commit(snapshot);
@@ -285,7 +291,6 @@ impl StyleBar {
             let pattern = *pattern;
             button.connect_toggled({
                 let config = Rc::clone(&config);
-                let tool = Rc::clone(&tool);
                 let on_commit = Rc::clone(&on_commit);
                 let syncing = Rc::clone(&syncing);
                 move |button| {
@@ -294,7 +299,7 @@ impl StyleBar {
                     }
                     let snapshot = {
                         let mut config = config.borrow_mut();
-                        set_pattern(&mut config, tool.get(), pattern);
+                        set_pattern(&mut config, tool, pattern);
                         config.clone()
                     };
                     on_commit(snapshot);
@@ -302,75 +307,68 @@ impl StyleBar {
             });
         }
 
-        Self { root, refresh }
+        close.connect_clicked({
+            let popover = popover.clone();
+            move |_| popover.popdown()
+        });
+
+        // Values can change elsewhere (the ruler edits the pen style), so the
+        // popover reloads them every time it is shown.
+        popover.connect_map({
+            let refresh = Rc::clone(&refresh);
+            move |_| refresh()
+        });
+
+        Self { popover, refresh }
     }
 
-    pub fn widget(&self) -> &gtk4::Box {
-        &self.root
+    pub fn popover(&self) -> &gtk4::Popover {
+        &self.popover
     }
 
-    /// Load the values of `tool` into the bar, and show only its rows.
-    pub fn show_for(&self, tool: Tool) {
-        (self.refresh)(tool);
+    /// Reload the values from the shared configuration.
+    pub fn refresh(&self) {
+        (self.refresh)();
     }
 }
 
-fn swatch_button(color: Color) -> gtk4::Button {
-    let button = gtk4::Button::new();
-    button.add_css_class("flat");
-    button.add_css_class("snip-swatch");
-    button.set_child(Some(&paint_swatch(color, false)));
-    button
-}
-
-/// A rounded colour chip; `plus` marks the custom-colour entry.
-fn paint_swatch(color: Color, plus: bool) -> gtk4::DrawingArea {
+/// The chevron that opens the style popover: a dot in the current colour and a
+/// small arrow, so the style is readable without opening anything.
+pub fn chevron(config: Rc<RefCell<EditorConfig>>, tool: Tool) -> gtk4::DrawingArea {
     let area = gtk4::DrawingArea::new();
-    area.set_content_width(18);
-    area.set_content_height(18);
+    area.set_content_width(17);
+    area.set_content_height(16);
 
-    area.set_draw_func(move |_, cr, width, height| {
+    area.set_draw_func(move |area, cr, _width, height| {
+        let foreground = area.color();
+        let color = color_of(&config.borrow(), tool);
+
+        let middle = f64::from(height) / 2.0;
         let (red, green, blue) = color.components();
-        cr.set_source_rgb(red, green, blue);
-        ui::rounded_rectangle(
-            cr,
-            1.0,
-            1.0,
-            f64::from(width) - 2.0,
-            f64::from(height) - 2.0,
-            4.0,
-        );
+        cr.set_source_rgba(red, green, blue, 1.0);
+        cr.arc(4.2, middle, 2.9, 0.0, std::f64::consts::TAU);
         let _ = cr.fill_preserve();
         cr.set_source_rgba(0.0, 0.0, 0.0, 0.30);
         cr.set_line_width(1.0);
         let _ = cr.stroke();
 
-        if plus {
-            let center = f64::from(width) / 2.0;
-            let arm = 3.5;
-            cr.set_line_width(1.8);
-            cr.set_line_cap(gtk4::cairo::LineCap::Round);
-            cr.set_source_rgba(0.0, 0.0, 0.0, 0.35);
-            cr.move_to(center - arm, center);
-            cr.line_to(center + arm, center);
-            cr.move_to(center, center - arm);
-            cr.line_to(center, center + arm);
-            let _ = cr.stroke();
-
-            cr.set_source_rgba(1.0, 1.0, 1.0, 0.95);
-            cr.set_line_width(1.2);
-            cr.move_to(center - arm, center);
-            cr.line_to(center + arm, center);
-            cr.move_to(center, center - arm);
-            cr.line_to(center, center + arm);
-            let _ = cr.stroke();
-        }
+        cr.set_source_rgba(
+            f64::from(foreground.red()),
+            f64::from(foreground.green()),
+            f64::from(foreground.blue()),
+            f64::from(foreground.alpha()),
+        );
+        cr.move_to(9.0, middle - 2.2);
+        cr.line_to(14.5, middle - 2.2);
+        cr.line_to(11.75, middle + 1.6);
+        cr.close_path();
+        let _ = cr.fill();
     });
 
     area
 }
 
-/// The tool whose style the bar edits. The ruler draws with the pen style.
+/// The tool whose style a tool edits. The ruler draws with the pen style.
 fn style_owner(tool: Tool) -> Tool {
     match tool {
         Tool::Ruler => Tool::Pen,
@@ -378,7 +376,27 @@ fn style_owner(tool: Tool) -> Tool {
     }
 }
 
-fn color_of(config: &EditorConfig, tool: Tool) -> Color {
+fn tool_title(tool: Tool) -> &'static str {
+    match tool {
+        Tool::Pen => "Pen",
+        Tool::Highlighter => "Highlight",
+        Tool::Ruler => "Line",
+        Tool::Rectangle => "Rect",
+        Tool::Ellipse => "Ellipse",
+        Tool::Eraser => "Erase",
+        Tool::Crop => "Crop",
+    }
+}
+
+/// Whether the tool paints a dashed or dotted pattern.
+fn has_pattern(tool: Tool) -> bool {
+    matches!(
+        tool,
+        Tool::Pen | Tool::Ruler | Tool::Rectangle | Tool::Ellipse
+    )
+}
+
+pub fn color_of(config: &EditorConfig, tool: Tool) -> Color {
     match style_owner(tool) {
         Tool::Highlighter => config.highlighter_color,
         Tool::Rectangle | Tool::Ellipse => config.shape_color,
@@ -422,10 +440,65 @@ fn pattern_of(config: &EditorConfig, tool: Tool) -> StrokePattern {
 fn set_pattern(config: &mut EditorConfig, tool: Tool, pattern: StrokePattern) {
     match style_owner(tool) {
         Tool::Rectangle | Tool::Ellipse => config.shape_pattern = pattern,
-        // The highlighter has no pattern: the bar hides the row.
+        // The highlighter has no pattern: its popover has no pattern row.
         Tool::Highlighter => {}
         _ => config.pen_pattern = pattern,
     }
+}
+
+fn swatch_button(color: Color) -> gtk4::Button {
+    let button = gtk4::Button::new();
+    button.add_css_class("flat");
+    button.add_css_class("snip-swatch");
+    button.set_child(Some(&paint_swatch(color, false)));
+    button
+}
+
+/// A rounded colour chip; `plus` marks the custom-colour entry.
+fn paint_swatch(color: Color, plus: bool) -> gtk4::DrawingArea {
+    let area = gtk4::DrawingArea::new();
+    area.set_content_width(SWATCH);
+    area.set_content_height(SWATCH);
+
+    area.set_draw_func(move |_, cr, width, height| {
+        let (red, green, blue) = color.components();
+        cr.set_source_rgb(red, green, blue);
+        ui::rounded_rectangle(
+            cr,
+            1.0,
+            1.0,
+            f64::from(width) - 2.0,
+            f64::from(height) - 2.0,
+            5.0,
+        );
+        let _ = cr.fill_preserve();
+        cr.set_source_rgba(0.0, 0.0, 0.0, 0.30);
+        cr.set_line_width(1.0);
+        let _ = cr.stroke();
+
+        if plus {
+            let center = f64::from(width) / 2.0;
+            let arm = 4.0;
+            cr.set_line_width(1.8);
+            cr.set_line_cap(gtk4::cairo::LineCap::Round);
+            cr.set_source_rgba(0.0, 0.0, 0.0, 0.35);
+            cr.move_to(center - arm, center);
+            cr.line_to(center + arm, center);
+            cr.move_to(center, center - arm);
+            cr.line_to(center, center + arm);
+            let _ = cr.stroke();
+
+            cr.set_source_rgba(1.0, 1.0, 1.0, 0.95);
+            cr.set_line_width(1.2);
+            cr.move_to(center - arm, center);
+            cr.line_to(center + arm, center);
+            cr.move_to(center, center - arm);
+            cr.line_to(center, center + arm);
+            let _ = cr.stroke();
+        }
+    });
+
+    area
 }
 
 /// Writes the editor style into `config.toml`, once the user stops dragging.

@@ -19,7 +19,7 @@ use libadwaita::prelude::*;
 
 use super::Document;
 use super::ocr;
-use super::style::{StyleBar, StyleSaver};
+use super::style::{self, StylePopover, StyleSaver};
 use super::view::{Preview, ViewZoom};
 use crate::clipboard;
 use crate::config::{Config, EditorConfig, Tool};
@@ -56,19 +56,23 @@ pub fn open(
 
     ui::apply_window_icon(&window);
 
-    // The style bar needs the window as the parent of the colour dialog, so it
-    // is built before the header that uses nothing from it.
-    let style_bar = {
+    // Every style popover needs the window as the parent of the colour dialog,
+    // so the shared commit closure is built here, before the strip.
+    let chevrons: Rc<RefCell<Vec<gtk4::DrawingArea>>> = Rc::new(RefCell::new(Vec::new()));
+    let on_commit: Rc<dyn Fn(EditorConfig)> = {
         let preview = preview.clone();
         let saver = Rc::clone(&saver);
-        let on_commit: Rc<dyn Fn(EditorConfig)> = Rc::new(move |editor| {
+        let chevrons = Rc::clone(&chevrons);
+        Rc::new(move |editor| {
             preview.set_pen(editor.pen_color, editor.pen_width, editor.pen_pattern);
             preview.set_highlighter(editor.highlighter_color, editor.highlighter_width);
             preview.set_shape(editor.shape_color, editor.shape_width, editor.shape_pattern);
             saver.schedule(editor);
-        });
-
-        Rc::new(StyleBar::new(&window, Rc::clone(&style), on_commit))
+            // The chevron carries the current colour: keep it in step.
+            for area in chevrons.borrow().iter() {
+                area.queue_draw();
+            }
+        })
     };
 
     let header = adw::HeaderBar::new();
@@ -104,7 +108,8 @@ pub fn open(
     tools.set_margin_top(8);
     tools.set_margin_start(6);
     tools.set_margin_end(6);
-    tools.set_size_request(104, -1);
+    // Wide enough for the longest label plus the chevron on its right edge.
+    tools.set_size_request(132, -1);
 
     let mut first: Option<gtk4::ToggleButton> = None;
     for (tool, icon, label) in TOOLS {
@@ -120,21 +125,54 @@ pub fn open(
 
         button.connect_toggled({
             let preview = preview.clone();
-            let style_bar = Rc::clone(&style_bar);
             let tool = *tool;
             move |button| {
                 if button.is_active() {
                     preview.set_tool(tool);
-                    style_bar.show_for(tool);
                 }
             }
         });
 
-        tools.append(&button);
+        if style::has_style(*tool) {
+            // The button fills the strip; the chevron floats over its right
+            // edge. An Overlay keeps the chevron out of the measurement, and
+            // nothing inside the strip asks to expand: `GtkBox` would make the
+            // whole column share the window with the preview.
+            button.add_css_class("snip-tool-styled");
+            let overlay = gtk4::Overlay::new();
+            overlay.set_child(Some(&button));
+
+            let popover =
+                StylePopover::new(&window, *tool, Rc::clone(&style), Rc::clone(&on_commit));
+            let chevron = style::chevron(Rc::clone(&style), *tool);
+            let menu = gtk4::MenuButton::new();
+            menu.set_child(Some(&chevron));
+            menu.set_popover(Some(popover.popover()));
+            menu.set_always_show_arrow(false);
+            menu.add_css_class("flat");
+            menu.add_css_class("snip-style-chevron");
+            menu.set_tooltip_text(Some("Style"));
+            menu.set_halign(gtk4::Align::End);
+            menu.set_valign(gtk4::Align::Center);
+            menu.set_margin_end(2);
+            overlay.add_overlay(&menu);
+
+            // Opening the style selects the tool, so the stroke that follows
+            // uses the values being edited.
+            let button_for_open = button.clone();
+            menu.connect_active_notify(move |menu| {
+                if menu.is_active() && !button_for_open.is_active() {
+                    button_for_open.set_active(true);
+                }
+            });
+
+            chevrons.borrow_mut().push(chevron);
+            tools.append(&overlay);
+        } else {
+            tools.append(&button);
+        }
     }
 
-    tools.append(style_bar.widget());
-    style_bar.show_for(style.borrow().default_tool);
     tools.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
 
     // --- overflow menu ------------------------------------------------
@@ -419,6 +457,7 @@ pub fn open(
     }
 
     window.present();
+
     window
 }
 

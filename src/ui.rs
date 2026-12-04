@@ -208,10 +208,31 @@ const STYLES: &str = r#"
     border-radius: 6px;
 }
 
-.snip-stylebar {
-    padding: 4px;
-    border-radius: 8px;
-    background-color: alpha(@window_fg_color, 0.05);
+.snip-style-popover {
+    padding: 10px;
+}
+
+.snip-style-title {
+    font-weight: 700;
+}
+
+.snip-style-close {
+    padding: 0 4px;
+    min-height: 22px;
+}
+
+.snip-tools button.snip-tool-styled {
+    padding-right: 24px;
+}
+
+.snip-tools .snip-style-chevron {
+    padding: 0 2px;
+    min-height: 34px;
+    border-radius: 6px;
+}
+
+.snip-tools .snip-style-chevron:hover {
+    background-color: alpha(@window_fg_color, 0.10);
 }
 
 .snip-swatch {
@@ -223,7 +244,7 @@ const STYLES: &str = r#"
     box-shadow: 0 0 0 2px @accent_bg_color;
 }
 
-.snip-stylebar scale trough {
+.snip-style-popover scale trough {
     min-height: 6px;
 }
 "#;
