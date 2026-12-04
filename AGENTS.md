@@ -109,6 +109,11 @@ The host may have newer GTK; never rely on it for release behavior.
 - Unsafe is allowed only for shm/mmap buffer handling in `src/capture`;
   keep `#![deny(unsafe_code)]` everywhere else.
 - No new dependency when `std`, `glib`, or `gio` suffice; justify it in the plan.
+- Memory is a constraint, not an afterthought: apply Rust and GTK/GLib best
+  practices to keep the footprint as low as possible. A widget callback must
+  not hold its own widget or an ancestor strongly (use weak references); full
+  images are not cloned per event; a crop is a view, not a copy; large buffers
+  must go back to the OS when freed.
 - Never commit secrets, personal data, generated binaries, or vendored XML
   that can be regenerated. Maintainer identity lives only in packaging metadata.
 
@@ -118,6 +123,9 @@ The host may have newer GTK; never rely on it for release behavior.
 - Tests must run headless; never require a live compositor, network, or user input.
 - Run `./docker/run.sh test` before every commit; clippy must be warning-free.
 - UI changes: verify X11 at 1x and 2x scale and record manual checks in the plan.
+- Memory: measure PSS before and after any change that touches capture, overlay,
+  editor, or clipboard, with the protocol of the active plan; a regression
+  blocks the phase.
 - A phase is done only when its acceptance criteria are checked and the plan
   status is updated.
 
