@@ -2,20 +2,20 @@
 
 ## Stato avanzamento
 
-- Stato: pronto
-- Avanzamento: 0/5 passi (0%)
-- Ultimo aggiornamento: 2026-12-04 0106
+- Stato: completato
+- Avanzamento: 5/5 passi (100%)
+- Ultimo aggiornamento: 2026-12-04 0123
 - In corso: —
 - Bloccato da: —
-- Prossima azione: P1 — `StylePopover` al posto di `StyleBar`
+- Prossima azione: —
 
 | Passo | Stato |
 |---|---|
-| P1 — `StylePopover` al posto di `StyleBar` | da fare |
-| P2 — Freccia per strumento nella striscia | da fare |
-| P3 — Rimozione della sezione fissa | da fare |
-| P4 — Chiusura e persistenza | da fare |
-| P5 — Verifica e chiusura | da fare |
+| P1 — `StylePopover` al posto di `StyleBar` | fatto |
+| P2 — Freccia per strumento nella striscia | fatto |
+| P3 — Rimozione della sezione fissa | fatto |
+| P4 — Chiusura e persistenza | fatto |
+| P5 — Verifica e chiusura | fatto |
 
 ## 1. Obiettivo
 
@@ -124,3 +124,44 @@ In `src/editor/window.rs`:
 | Il dialogo del colore fa chiudere il popover | accettato: il colore è già applicato, il popover si riapre con la freccia |
 | Doppio click sulla freccia seleziona e apre due volte | la freccia è un `MenuButton`, non un toggle dello strumento: lo stato del gruppo resta al pulsante del nome |
 | Regressione nella persistenza dopo il refactor | `StyleSaver` non cambia; il test manuale riavvia l'app e rilegge la voce attesa |
+
+## 6. Esito
+
+Barra fissa eliminata, popover per strumento, verificato su XFCE X11 (1x).
+
+**P1.** `StyleBar` è diventato `StylePopover`: stesso contenuto (campioni,
+selettore di sistema, slider, pattern) dentro un `Popover` da 224 px, con
+titolo dello strumento e `x`. Il popover ricarica i valori a ogni apertura
+(`connect_map`), quindi il righello e la penna restano allineati anche se uno
+dei due li cambia.
+
+**P2.** Ogni strumento con stile ha una freccia allineata a destra; il click
+sul nome seleziona, quello sulla freccia seleziona e apre. La freccia mostra
+il puntino del colore corrente.
+
+**P3.** La striscia torna a: Pen, Highlight, Erase, Line, Rect, Ellipse, Crop,
+separatore, Text, More. Le regole CSS della barra fissa sono sparite.
+
+**P4.** `x`, Esc e click-fuori chiudono. Le modifiche passano dallo stesso
+`on_commit`: anteprima aggiornata subito, `StyleSaver` scrive dopo 500 ms e fa
+flush alla chiusura. Verificato cambiando la penna in verde: il file passa a
+`pen_color = "#2ec27e"` e la freccia diventa verde. Il selettore di sistema
+può chiudere il popover portando via il focus; il colore è già applicato.
+
+**P5.** Suite verde, clippy senza warning, prova manuale: popover con titolo
+corretto per Penna ed Evidenziatore, evidenziatore senza riga pattern, `x` ed
+Esc che chiudono, valori che si ritrovano alla riapertura.
+
+### Scostamenti
+
+- La striscia passa da 104 a 132 px: con 104 l'etichetta "Highlight" finiva
+  sotto la freccia. 132 è la larghezza minima che lascia un margine visibile.
+- Niente `Icon::ChevronDown`: puntino e freccia sono un solo `DrawingArea`,
+  perché il puntino deve leggere il colore corrente e aggiornarsi al volo.
+- La freccia sta in un `Overlay` sopra il pulsante, non in una riga a due
+  colonne: `GtkBox` usa `compute_expand`, che risale dai figli, e il `hexpand`
+  messo sul pulsante dentro la riga faceva espandere tutta la colonna, che si
+  divideva la finestra con l'anteprima. Come irrobustimento, anche slider e
+  pattern del popover usano larghezze esplicite invece di `hexpand`.
+- Il popover si apre sopra la striscia e copre gli strumenti sottostanti; è il
+  comportamento normale del widget e non richiede correzioni.
