@@ -87,6 +87,18 @@ const TRAY_XML: &str = r#"<node>
       <arg name="data" type="v" direction="in"/>
       <arg name="timestamp" type="u" direction="in"/>
     </method>
+    <method name="EventGroup">
+      <arg name="events" type="a(isvu)" direction="in"/>
+      <arg name="idErrors" type="ai" direction="out"/>
+    </method>
+    <method name="AboutToShow">
+      <arg name="needUpdate" type="b" direction="out"/>
+    </method>
+    <method name="AboutToShowGroup">
+      <arg name="ids" type="ai" direction="in"/>
+      <arg name="updatesNeeded" type="ai" direction="out"/>
+      <arg name="idErrors" type="a(ia{sv})" direction="out"/>
+    </method>
     <signal name="LayoutUpdated">
       <arg name="revision" type="u"/>
       <arg name="parent" type="i"/>
@@ -169,10 +181,28 @@ where
         let capture = Rc::clone(&capture);
         let quit = Rc::clone(&quit);
         let autostart_enabled = Rc::clone(&autostart_enabled);
+
+        // Version 3 hosts send one `EventGroup` for a batch of clicks; older
+        // ones send one `Event` each. Both end up here.
+        let dispatch: Rc<dyn Fn(i32)> = {
+            let capture = Rc::clone(&capture);
+            let quit = Rc::clone(&quit);
+            let autostart_enabled = Rc::clone(&autostart_enabled);
+            let revision = Rc::clone(&revision);
+            let connection = connection.clone();
+            Rc::new(move |id: i32| match id {
+                MENU_CAPTURE => capture(),
+                MENU_QUIT => quit(),
+                MENU_AUTOSTART => {
+                    toggle_autostart(&autostart_enabled, &revision, &connection);
+                }
+                _ => {}
+            })
+        };
         connection
             .register_object(MENU_PATH, &menu_interface)
             .method_call(
-                move |conn, _sender, _path, _iface, method, params, invocation| {
+                move |_conn, _sender, _path, _iface, method, params, invocation| {
                     match method {
                         "GetLayout" => {
                             // The layout keeps its own type: turning it into a
@@ -211,8 +241,12 @@ where
                                 params.get::<(i32, String)>().unwrap_or((0, String::new()));
                             let value = property(id, &name, autostart_enabled.get())
                                 .unwrap_or_else(|| ().to_variant());
-                            // The out argument is `v`, so the value is boxed.
-                            let reply = glib::Variant::tuple_from_iter([value.to_variant()]);
+                            // The out argument is `v`: the value is wrapped in
+                            // a variant, not passed as its bare type.
+                            let reply =
+                                glib::Variant::tuple_from_iter([glib::Variant::from_variant(
+                                    &value,
+                                )]);
                             invocation.return_value(Some(&reply));
                         }
                         "Event" => {
@@ -220,17 +254,44 @@ where
                                 params.get::<(i32, String, glib::Variant, u32)>()
                             {
                                 if event == "clicked" {
-                                    match id {
-                                        MENU_CAPTURE => capture(),
-                                        MENU_QUIT => quit(),
-                                        MENU_AUTOSTART => {
-                                            toggle_autostart(&autostart_enabled, &revision, &conn);
-                                        }
-                                        _ => {}
-                                    }
+                                    dispatch(id);
                                 }
                             }
                             invocation.return_value(None);
+                        }
+                        "EventGroup" => {
+                            // The method takes one argument: the batch of
+                            // events, so the parameters are a one-element
+                            // tuple and not the array itself.
+                            let events = params
+                                .get::<(Vec<(i32, String, glib::Variant, u32)>,)>()
+                                .map(|(events,)| events)
+                                .unwrap_or_default();
+                            for (id, event, _data, _timestamp) in events {
+                                if event == "clicked" {
+                                    dispatch(id);
+                                }
+                            }
+                            // `idErrors` is empty: every id was delivered.
+                            let reply =
+                                glib::Variant::tuple_from_iter([Vec::<i32>::new().to_variant()]);
+                            invocation.return_value(Some(&reply));
+                        }
+                        "AboutToShow" => {
+                            // The menu is static: nothing to rebuild.
+                            let reply = glib::Variant::tuple_from_iter([false.to_variant()]);
+                            invocation.return_value(Some(&reply));
+                        }
+                        "AboutToShowGroup" => {
+                            let errors = glib::Variant::array_from_iter_with_type(
+                                glib::VariantTy::new("(ia{sv})").expect("valid signature"),
+                                std::iter::empty::<glib::Variant>(),
+                            );
+                            let reply = glib::Variant::tuple_from_iter([
+                                Vec::<i32>::new().to_variant(),
+                                errors,
+                            ]);
+                            invocation.return_value(Some(&reply));
                         }
                         _ => invocation.return_value(None),
                     }
@@ -342,7 +403,7 @@ fn layout(autostart_enabled: bool) -> glib::Variant {
         "(0, {{'children-display': <'submenu'>}}, @av [\
         <(1, @a{{sv}} {{'label': <'Capture'>, 'enabled': <true>, 'visible': <true>, 'type': <'standard'>}}, @av [])>, \
         <(2, @a{{sv}} {{'label': <'Quit'>, 'enabled': <true>, 'visible': <true>, 'type': <'standard'>}}, @av [])>, \
-        <(3, @a{{sv}} {{'label': <'Start at login'>, 'enabled': <true>, 'visible': <true>, 'type': <'checkmark'>, 'toggle-type': <'checkmark'>, 'toggle-state': <{toggle}>}}, @av [])>\
+        <(3, @a{{sv}} {{'label': <'Start at login'>, 'enabled': <true>, 'visible': <true>, 'toggle-type': <'checkmark'>, 'toggle-state': <{toggle}>}}, @av [])>\
     ])"
     );
 
@@ -389,7 +450,6 @@ fn item_properties(id: i32, autostart_enabled: bool) -> Option<VariantDict> {
             dict.insert_value("label", &"Start at login".to_variant());
             dict.insert_value("enabled", &true.to_variant());
             dict.insert_value("visible", &true.to_variant());
-            dict.insert_value("type", &"checkmark".to_variant());
             dict.insert_value("toggle-type", &"checkmark".to_variant());
             dict.insert_value(
                 "toggle-state",
@@ -475,6 +535,14 @@ mod tests {
     }
 
     #[test]
+    fn the_interface_declares_the_version_three_group_methods() {
+        // XFCE's systray uses dbusmenu v3: it calls AboutToShowGroup and
+        // EventGroup, and ignores the menu entirely when they are missing.
+        assert!(TRAY_XML.contains("AboutToShowGroup"));
+        assert!(TRAY_XML.contains("EventGroup"));
+    }
+
+    #[test]
     fn menu_properties_exist_only_for_known_items() {
         assert_eq!(
             property(MENU_CAPTURE, "label", false).and_then(|value| value.get::<String>()),
@@ -488,6 +556,9 @@ mod tests {
         let checked = layout(true).print(true).to_string();
         assert!(checked.contains("Start at login"), "{checked}");
         assert!(checked.contains("'toggle-state': <1>"), "{checked}");
+        // `type` is "standard" or "separator": a check item is expressed with
+        // toggle-type, and hosts drop rows that carry an unknown type.
+        assert!(!checked.contains("'type': <'checkmark'>"), "{checked}");
 
         let unchecked = layout(false).print(true).to_string();
         assert!(unchecked.contains("'toggle-state': <0>"), "{unchecked}");

@@ -81,7 +81,10 @@ fn main() -> anyhow::Result<()> {
 
     let main_loop = glib::MainLoop::new(None, false);
     let menu_ok = Rc::new(Cell::new(false));
+    let group_ok = Rc::new(Cell::new(false));
+    let quit_called = Rc::new(Cell::new(false));
     let layout_requested = Rc::new(Cell::new(false));
+    let group_requested = Rc::new(Cell::new(false));
 
     // Installing inside the loop keeps the main context owned, which the
     // asynchronous D-Bus calls require.
@@ -89,17 +92,30 @@ fn main() -> anyhow::Result<()> {
         let main_loop = main_loop.clone();
         let seen = Rc::clone(&seen);
         let menu_ok = Rc::clone(&menu_ok);
+        let group_ok = Rc::clone(&group_ok);
+        let quit_called = Rc::clone(&quit_called);
         let layout_requested = Rc::clone(&layout_requested);
+        let group_requested = Rc::clone(&group_requested);
         let watcher_connection = watcher.clone();
         glib::idle_add_local_once(move || {
-            let tray = snip_tux::tray::install(|| println!("capture"), || println!("quit"));
+            let quit_flag = Rc::clone(&quit_called);
+            let tray = snip_tux::tray::install(
+                || println!("capture"),
+                move || {
+                    println!("quit");
+                    quit_flag.set(true);
+                },
+            );
             match tray {
                 Ok(tray) => {
                     let poll = {
                         let main_loop = main_loop.clone();
                         let seen = Rc::clone(&seen);
                         let menu_ok = Rc::clone(&menu_ok);
+                        let group_ok = Rc::clone(&group_ok);
+                        let quit_called = Rc::clone(&quit_called);
                         let layout_requested = Rc::clone(&layout_requested);
+                        let group_requested = Rc::clone(&group_requested);
                         let watcher_connection = watcher_connection.clone();
                         move || {
                             if let Some(service) = seen.borrow().clone() {
@@ -111,7 +127,18 @@ fn main() -> anyhow::Result<()> {
                                         Rc::clone(&menu_ok),
                                     );
                                 }
-                                if menu_ok.get() {
+                                // Version 3 hosts use the group methods: a
+                                // probe that only reads the layout cannot see
+                                // a menu whose clicks go nowhere.
+                                if menu_ok.get() && !group_requested.replace(true) {
+                                    request_group_methods(
+                                        &watcher_connection,
+                                        &service,
+                                        Rc::clone(&group_ok),
+                                        Rc::clone(&quit_called),
+                                    );
+                                }
+                                if menu_ok.get() && group_ok.get() {
                                     main_loop.quit();
                                 }
                             }
@@ -137,12 +164,90 @@ fn main() -> anyhow::Result<()> {
 
     main_loop.run();
 
-    if seen.borrow().is_some() && menu_ok.get() {
+    if seen.borrow().is_some() && menu_ok.get() && group_ok.get() && quit_called.get() {
         println!("PASS");
         Ok(())
     } else {
-        anyhow::bail!("the tray item was not reachable: registration or menu missing")
+        anyhow::bail!(
+            "the tray item was not reachable: registration, layout or menu events missing"
+        )
     }
+}
+
+/// Drive the version 3 menu methods, the way XFCE's systray does.
+fn request_group_methods(
+    connection: &gio::DBusConnection,
+    service: &str,
+    group_ok: Rc<Cell<bool>>,
+    quit_called: Rc<Cell<bool>>,
+) {
+    let parameters = (vec![0i32],).to_variant();
+    let owned = connection.clone();
+    let service = service.to_owned();
+    let destination = service.clone();
+
+    connection.call(
+        Some(&destination),
+        "/MenuBar",
+        "com.canonical.dbusmenu",
+        "AboutToShowGroup",
+        Some(&parameters),
+        None,
+        gio::DBusCallFlags::NONE,
+        2000,
+        gio::Cancellable::NONE,
+        move |result| match result {
+            Ok(reply) => {
+                println!("about-to-show-group: {}", reply.type_().as_str());
+                if reply.type_().as_str() != "(aia(ia{sv}))" {
+                    eprintln!("error: AboutToShowGroup has the wrong reply type");
+                    return;
+                }
+                request_event_group(&owned, &service, group_ok, quit_called);
+            }
+            Err(error) => eprintln!("error: AboutToShowGroup failed: {error}"),
+        },
+    );
+}
+
+/// Send one `clicked` event for the Quit row and expect no error back.
+fn request_event_group(
+    connection: &gio::DBusConnection,
+    service: &str,
+    group_ok: Rc<Cell<bool>>,
+    quit_called: Rc<Cell<bool>>,
+) {
+    let events = vec![(2i32, "clicked".to_owned(), 0i32.to_variant(), 0u32)];
+    let parameters = (events,).to_variant();
+    let service = service.to_owned();
+    let destination = service.clone();
+
+    connection.call(
+        Some(&destination),
+        "/MenuBar",
+        "com.canonical.dbusmenu",
+        "EventGroup",
+        Some(&parameters),
+        None,
+        gio::DBusCallFlags::NONE,
+        2000,
+        gio::Cancellable::NONE,
+        move |result| match result {
+            Ok(reply) => {
+                println!("event-group: {}", reply.type_().as_str());
+                if reply.type_().as_str() != "(ai)" {
+                    eprintln!("error: EventGroup has the wrong reply type");
+                    return;
+                }
+                if quit_called.get() {
+                    group_ok.set(true);
+                } else {
+                    eprintln!("error: the Quit event did not reach the callback");
+                }
+            }
+            Err(error) => eprintln!("error: EventGroup failed: {error}"),
+        },
+    );
 }
 
 /// Ask the item for its menu layout, exactly as a tray host does.
