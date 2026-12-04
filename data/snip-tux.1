@@ -1,4 +1,4 @@
-.TH SNIP-TUX 1 "2026-11-30" "snip-tux 0.2.0" "User Commands"
+.TH SNIP-TUX 1 "2026-12-05" "snip-tux 0.2.2" "User Commands"
 .SH NAME
 snip-tux \- capture and annotate screenshots
 .SH SYNOPSIS
@@ -32,13 +32,13 @@ Wait before capturing. Typical values are 0, 3, 5, and 10.
 Copy or save the capture without opening the editor.
 .TP
 .B \-\-no-resident
-Exit after the capture even when the tray icon or the global shortcut is
-enabled. Scripts that wait for the command to finish need this flag: by
-default the process stays in the background.
+Accepted for compatibility. A capture always exits when the editor closes;
+the tray icon and the global shortcut come from \fB\-\-resident\fR.
 .TP
 .B \-\-resident
-Start in the background without capturing. The tray icon and the global
-shortcut come up immediately, which is what the autostart entry runs.
+Run the tray icon and global shortcut supervisor in the background, without
+capturing. Each capture is a separate process that exits when the editor
+closes. This is what the autostart entry runs.
 .TP
 .B \-\-config \fIPATH\fR
 Use an alternative configuration file.

@@ -46,6 +46,8 @@ silently failing. See [docs/platform-support.md](docs/platform-support.md).
 - `--resident` starts the tray/shortcut supervisor; every capture is a separate
   process that exits when the editor closes. `--no-resident` is accepted for
   compatibility with scripts
+- The supervisor stays around 13 MB PSS; a capture returns its memory when the
+  editor closes
 - "Start at login" in the tray menu, stored as an XDG autostart entry
 - `config.toml` in `~/.config/snip-tux/` (no GSettings, no dconf)
 - CLI flags for scripting and desktop shortcuts

@@ -46,6 +46,17 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.2.2" date="2026-12-05" type="development">
+      <description>
+        <p>A much lighter resident process, and captures that release their
+        memory when the editor closes.</p>
+        <p>The tray icon and the global shortcut moved into a supervisor that
+        does not initialize GTK, so the background process stays around 13 MB
+        instead of 60 MB. Each capture is a separate process that exits when
+        the editor closes; the clipboard is handed to the clipboard manager
+        before it exits.</p>
+      </description>
+    </release>
     <release version="0.2.1" date="2026-12-04" type="development">
       <description>
         <p>Editor styles, shapes, a scrolling canvas, and a working tray menu.</p>

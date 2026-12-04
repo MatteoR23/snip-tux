@@ -1,6 +1,6 @@
 [package]
 name = "snip-tux"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2024"
 rust-version = "1.85"
 license = "GPL-3.0-or-later"
@@ -118,10 +118,12 @@ Captures open an editor with crop, pen, highlighter, eraser, ruler,
 undo/redo and fit/100% zoom, then go to the clipboard or to disk as PNG,
 JPEG or WebP.
 
-Support starts with X11. OCR reads text from the capture, a global shortcut
-starts a capture, and the tray icon keeps the application ready in the
-background. Wayland is planned: KDE and wlroots through layer-shell, GNOME
-through the screenshot portal. GNOME Shell extensions are never used.
+Support starts with X11. OCR reads text from the capture. A global shortcut
+and a tray icon, held by a supervisor that does not initialize GTK, keep the
+tool ready in the background, while every capture runs as a separate process
+that exits when the editor closes. Wayland is planned: KDE and wlroots through
+layer-shell, GNOME through the screenshot portal. GNOME Shell extensions are
+never used.
 """
 assets = [
     ["target/release/snip-tux", "usr/bin/", "755"],
