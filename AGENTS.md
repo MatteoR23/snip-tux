@@ -18,6 +18,15 @@ overlay over the frozen capture, never a Shell extension: see
 - Read `docs/architecture.md` and `docs/platform-support.md` before touching
   capture, overlay, display geometry, or packaging.
 
+## Working style
+
+- Narrate the work while it happens: say what you are about to change, what you
+  found, what failed and why, and what the next step is. Tool calls alone are
+  not an update; the author must be able to follow the work without opening the
+  diff.
+- When something breaks, name the cause before changing code again. If the
+  cause is unclear, say so and look it up instead of trying variations.
+
 ## Plan progress
 
 Every plan opens with a `## Stato avanzamento` section directly after the title,
