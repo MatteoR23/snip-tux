@@ -26,9 +26,7 @@ use crate::config::{CaptureMode, Config, EditorConfig, FullscreenScope};
 use crate::display::virtual_bounds;
 use crate::editor::style::StyleSaver;
 use crate::editor::{Document, export, window as editor_window};
-use crate::hotkey;
 use crate::overlay::{self, SelectionMode};
-use crate::tray;
 use crate::ui;
 use crate::windows;
 
@@ -46,43 +44,21 @@ pub struct Startup {
     pub mode: Option<CaptureMode>,
     pub delay: Duration,
     pub open_editor: bool,
-    /// Stay in the background when the tray or the shortcut is active.
-    ///
-    /// `--no-resident` turns this off, which is what a script that waits for
-    /// the command to finish needs.
-    pub resident: bool,
-    /// Do not capture on the first activation: that is the autostart path.
-    pub resident_only: bool,
     pub config_path: PathBuf,
 }
 
 /// Runtime state shared by every activation.
 ///
-/// The tray and the shortcut both start a capture by emitting `activate`, which
-/// is the same path a second launch takes. `resident` keeps the process alive
-/// with no window; `capturing` stops a tray click from stacking a second
-/// overlay on top of the first.
+/// The supervisor starts a capture by launching this process; `capturing`
+/// stops a second activation from stacking another overlay on top of the
+/// first.
 struct Runtime {
     startup: Startup,
-    resident: RefCell<Option<Resident>>,
     capturing: Cell<bool>,
     /// The editor style shared by every window, so a choice survives the next
     /// capture. Created on first use, after the configuration is loaded.
     editor_style: RefCell<Option<Rc<RefCell<EditorConfig>>>>,
     style_saver: RefCell<Option<Rc<StyleSaver>>>,
-    /// False after the first activation, so `--resident` captures only from
-    /// the second one (a hotkey or tray click) onwards.
-    first_activation: Cell<bool>,
-}
-
-/// What keeps the process alive in the background.
-///
-/// Dropping it releases the application hold and removes the tray and the
-/// grab, so quitting is a single `application.quit()` away.
-struct Resident {
-    _hotkey: Option<hotkey::Hotkey>,
-    _tray: Option<tray::Tray>,
-    _hold: gio::ApplicationHoldGuard,
 }
 
 /// Run the GTK application. Blocks until it exits.
@@ -93,11 +69,9 @@ pub fn run(startup: Startup) -> glib::ExitCode {
 
     let runtime = Rc::new(Runtime {
         startup,
-        resident: RefCell::new(None),
         capturing: Cell::new(false),
         editor_style: RefCell::new(None),
         style_saver: RefCell::new(None),
-        first_activation: Cell::new(true),
     });
     application.connect_activate(move |application| {
         activate(application, Rc::clone(&runtime));
@@ -123,95 +97,15 @@ fn activate(application: &adw::Application, runtime: Rc<Runtime>) {
         }
     };
 
-    ensure_resident(application, &runtime, &config);
-
-    if runtime.startup.resident_only && runtime.first_activation.replace(false) {
-        if runtime.resident.borrow().is_none() {
-            eprintln!(
-                "warning: --resident started no tray and no shortcut: enable \
-                 [tray].enabled or [hotkey].enabled, or run without --resident"
-            );
-        }
-        return;
-    }
-    runtime.first_activation.set(false);
-
     if runtime.capturing.replace(true) {
-        // A capture already owns the screen; a tray click must not stack a
-        // second canvas on top of it.
+        // A capture already owns the screen; a second activation must not
+        // stack a second canvas on top of it.
         return;
     }
 
     let mode = runtime.startup.mode.unwrap_or(config.capture.mode);
     tracing::debug!(?mode, "activate: starting capture");
     begin_capture(application, mode, Rc::clone(&runtime), config);
-}
-
-/// Install the tray and the shortcut once, and keep the process alive if
-/// either of them is active.
-fn ensure_resident(application: &adw::Application, runtime: &Runtime, config: &Config) {
-    if !runtime.startup.resident {
-        return;
-    }
-    if runtime.resident.borrow().is_some() {
-        return;
-    }
-    if !config.tray.enabled && !config.hotkey.enabled {
-        return;
-    }
-
-    let hold = application.hold();
-
-    let hotkey = if config.hotkey.enabled {
-        let application = application.clone();
-        match hotkey::Hotkey::install(&config.hotkey.accelerator, move || {
-            application.activate();
-        }) {
-            Ok(hotkey) => Some(hotkey),
-            Err(error) => {
-                // Losing the shortcut must not cost the tray or the capture.
-                eprintln!("warning: the global shortcut is unavailable: {error:#}");
-                None
-            }
-        }
-    } else {
-        None
-    };
-
-    let tray = if config.tray.enabled {
-        let capture_application = application.clone();
-        let quit_application = application.clone();
-        match tray::install(
-            move || capture_application.activate(),
-            move || quit_application.quit(),
-        ) {
-            Ok(tray) => Some(tray),
-            Err(error) => {
-                eprintln!("warning: the tray icon is unavailable: {error:#}");
-                None
-            }
-        }
-    } else {
-        None
-    };
-
-    if hotkey.is_none() && tray.is_none() {
-        // Nothing is listening: behave like the one-shot tool and let the
-        // process exit instead of lingering invisibly.
-        drop(hold);
-        return;
-    }
-
-    tracing::debug!(
-        hotkey = hotkey.is_some(),
-        tray = tray.is_some(),
-        "running resident"
-    );
-    *runtime.resident.borrow_mut() = Some(Resident {
-        _hotkey: hotkey,
-        _tray: tray,
-        _hold: hold,
-    });
 }
 
 impl Runtime {
@@ -251,7 +145,6 @@ fn begin_capture(
 
     let application = application.clone();
     glib::timeout_add_local_once(runtime.startup.delay + SETTLE_DELAY, move || {
-        let resident = runtime.resident.borrow().is_some();
         match capture(mode, &config) {
             Ok(Some(document)) => {
                 runtime.capturing.set(false);
@@ -260,18 +153,14 @@ fn begin_capture(
                     document,
                     &runtime.startup,
                     &config,
-                    resident,
                     Rc::clone(&style),
                     Rc::clone(&saver),
                 );
             }
             Ok(None) => {
                 runtime.capturing.set(false);
-                // Cancelled: nothing to show. A resident process stays for the
-                // next shortcut, a one-shot one exits.
-                if !resident {
-                    application.quit();
-                }
+                // Cancelled: nothing to show.
+                application.quit();
             }
             Err(error) => {
                 runtime.capturing.set(false);
@@ -373,7 +262,6 @@ fn finish(
     document: Document,
     startup: &Startup,
     config: &Config,
-    resident: bool,
     style: Rc<RefCell<EditorConfig>>,
     saver: Rc<StyleSaver>,
 ) {
@@ -407,11 +295,9 @@ fn finish(
         return;
     }
 
-    // No editor: the capture is done. A resident process keeps owning the
-    // clipboard selection and waits for the next shortcut; a one-shot one exits.
-    if !resident {
-        application.quit();
-    }
+    // No editor: the capture is done. The supervisor starts a fresh process
+    // for the next shortcut, so this one exits.
+    application.quit();
 }
 
 fn save_image(image: &RgbaImage, config: &Config) -> Result<PathBuf> {

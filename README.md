@@ -41,9 +41,11 @@ silently failing. See [docs/platform-support.md](docs/platform-support.md).
   highlighter and rectangle/ellipse outlines with colour, width and pattern,
   eraser, ruler, undo/redo
 - OCR from the editor, copied straight to the clipboard
-- Global shortcut and StatusNotifierItem tray icon on X11
-- `--resident` to start in the tray without capturing, `--no-resident` for
-  scripts that need the command to return
+- Global shortcut and StatusNotifierItem tray icon on X11, held by a supervisor
+  that does not initialize GTK
+- `--resident` starts the tray/shortcut supervisor; every capture is a separate
+  process that exits when the editor closes. `--no-resident` is accepted for
+  compatibility with scripts
 - "Start at login" in the tray menu, stored as an XDG autostart entry
 - `config.toml` in `~/.config/snip-tux/` (no GSettings, no dconf)
 - CLI flags for scripting and desktop shortcuts

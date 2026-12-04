@@ -41,13 +41,17 @@ Detection uses `XDG_SESSION_TYPE`/`WAYLAND_DISPLAY` plus
   are not reachable from the sandbox. Rectangle and fullscreen remain available.
 - **Portal**: the v3 `target` option (area/window) is not implemented by current
   GNOME/KDE backends, so it is not used for selection.
-- **Clipboard on X11**: the application must stay alive to own the selection
-  unless a clipboard manager is running. With `tray.enabled` or
-  `hotkey.enabled` the process stays resident, so the selection survives the
-  editor.
-- **Global shortcut and tray are X11-only in 0.2**: `XGrabKey` and
-  StatusNotifierItem have no Wayland equivalent without the `GlobalShortcuts`
-  portal and a tray host. The Wayland phase revisits both.
+- **Clipboard on X11**: the selection is owned by the process that copies it.
+  A clipboard manager must take it over (`SAVE_TARGETS`) for the image to
+  survive that process; GDK requests the handoff when the UI exits. Without a
+  manager the image is lost when the window closes. On Wayland there is no
+  `SAVE_TARGETS`: the image survives only while its process runs (GNOME plan,
+  G8).
+- **Resident model**: `--resident` runs a supervisor that holds no GTK state;
+  a capture is a child process that exits when the editor closes. The shortcut
+  and the tray are X11-only in 0.2: `XGrabKey` and StatusNotifierItem have no
+  Wayland equivalent without the `GlobalShortcuts` portal and a tray host. The
+  Wayland phase revisits both.
 - **Autostart**: the tray menu's "Start at login" writes
   `$XDG_CONFIG_HOME/autostart/snip-tux.desktop`, which runs `snip-tux
   --resident`; the tray and the shortcut come up without a capture. Without

@@ -13,6 +13,7 @@ pub mod display;
 pub mod editor;
 pub mod hotkey;
 pub mod overlay;
+pub mod resident;
 pub mod tray;
 pub mod ui;
 pub mod windows;

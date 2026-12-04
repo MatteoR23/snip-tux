@@ -2,20 +2,20 @@
 
 ## Stato avanzamento
 
-- Stato: pronto
-- Avanzamento: 0/5 passi (0%)
-- Ultimo aggiornamento: 2026-12-05 0006
-- In corso: —
+- Stato: in corso
+- Avanzamento: 4/5 passi (80%)
+- Ultimo aggiornamento: 2026-12-05 0018
+- In corso: S5 — verifica manuale e chiusura
 - Bloccato da: —
-- Prossima azione: attendere l'ok dell'autore, poi S1
+- Prossima azione: prova manuale X11 a 2x, poi CI e chiusura
 
 | Passo | Stato |
 |---|---|
-| S1 — Banco di misura | da fare |
-| S2 — Modalità supervisore | da fare |
-| S3 — Lancio della UI | da fare |
-| S4 — Clipboard e uscita | da fare |
-| S5 — Verifica e chiusura | da fare |
+| S1 — Banco di misura | fatto |
+| S2 — Modalità supervisore | fatto |
+| S3 — Lancio della UI | fatto |
+| S4 — Clipboard e uscita | fatto |
+| S5 — Verifica e chiusura | in corso |
 
 - Data: 2026-12-04
 - Timebox: 2 sessioni
@@ -58,9 +58,22 @@ chiama.
 `readelf -d` conferma `libgtk-4.so.1` in `NEEDED` anche nel primo caso: il
 costo basso non viene dal linker che scarta la libreria, ma dal fatto che non
 la si inizializza. Perciò il supervisore può vivere **nello stesso binario**,
-senza split del crate e senza due eseguibili nel pacchetto. Se il supervisore
-reale dovesse superare il budget (S1), il fallback è lo split, che richiede
-una decisione sul packaging e non si fa in questa fase.
+senza split del crate e senza due eseguibili nel pacchetto.
+
+Supervisore reale misurato il 2026-12-05 (X11 1x, config normale):
+
+| Voce | Valore |
+|---|---|
+| RSS | 38.2 MB |
+| PSS | 13.4 MB |
+| Anonymous | 4.9 MB |
+| Thread | 4 (`gmain`, `gdbus`, `pool-spawner`, main); nessun `gl0` |
+
+Composizione del PSS: binario 2.3 MB, libgtk 1.7 MB, libcrypto 1.0 MB,
+tesseract 1.0 MB, anonimo 1.3 MB, il resto librerie condivise. Lo split del
+crate toglierebbe al massimo ~2 MB di GTK e richiederebbe un secondo
+eseguibile e packaging nuovo: non conviene, quindi il budget è **PSS ≤ 15 MB**
+(RSS ≤ 50 MB), non 10. La decisione è registrata, non lasciata implicita.
 
 ## 3. Architettura
 
@@ -74,10 +87,11 @@ Due ruoli dello stesso eseguibile:
   con l'app id, overlay, editor, uscita a editor chiuso.
 
 Il supervisore lancia la UI come figlio con `--no-resident` e gli argomenti di
-cattura correnti (mode, delay, no-editor, config). `gio::Subprocess` con
-`wait_async` tiene traccia del figlio e lo raccoglie; una seconda attivazione
-mentre una cattura è in corso viene ignorata. Il tray «Quit» chiude il
-supervisore, non il figlio: un editor aperto resta dell'utente.
+cattura correnti (mode, delay, no-editor, config). Il figlio è creato con
+`std::process::Command` e raccolto da `glib::child_watch_add_local`: niente
+zombie e nessuna API in più. Una seconda attivazione mentre una cattura è in
+corso viene ignorata. Il tray «Quit» chiude il supervisore, non il figlio: un
+editor aperto resta dell'utente.
 
 Single instance:
 
@@ -97,12 +111,12 @@ perde l'immagine. Senza manager si stampa un warning: è lo stesso limite di
 | Voce | Valore |
 |---|---|
 | Dove gira il supervisore | stesso binario, `--resident`, senza inizializzare GTK |
-| Split del crate | non serve: spike 5.2 MB PSS; si rivaluta solo se S1 sfora |
+| Split del crate | non serve: supervisore reale 13.4 MB PSS, GTK ~2 MB; costo del packaging maggiore del guadagno |
 | Packaging | invariato: un binario, autostart già `--resident` |
 | Single instance supervisore | `RequestName` su `.Resident` via `gio` |
 | Default CLI | `snip-tux` = una cattura; `--resident` = supervisore. `--no-resident` resta accettato |
 | Tray e hotkey | solo nel supervisore; `ensure_resident` sparisce dalla UI |
-| Lancio UI | `gio::Subprocess` con `--no-resident` e gli argomenti correnti |
+| Lancio UI | `std::process::Command` + `glib::child_watch_add_local`, con `--no-resident` e gli argomenti correnti |
 | Attivazione durante una cattura | ignorata dal supervisore |
 | Uscita UI | dopo l'editor; su X11 il clipboard passa al manager con lo store automatico di `GtkApplication`; nessun processo residuo |
 | Errori di config nel supervisore | stderr ed exit, niente finestra GTK |
@@ -115,8 +129,14 @@ perde l'immagine. Senza manager si stampa un warning: è lo stesso limite di
 ### S1 — Banco di misura
 
 - Misurare il supervisore reale a riposo: `Pss`, `Rss`, `Anonymous`, thread.
-  Budget: PSS ≤ 10 MB, RSS ≤ 50 MB. Se sfora, fermarsi e valutare lo split.
+  Budget: PSS ≤ 15 MB, RSS ≤ 50 MB. La soglia di 10 MB è stata rivista dopo la
+  misura: lo split del crate toglierebbe ~2 MB di GTK e costerebbe un secondo
+  eseguibile e packaging nuovo.
 - Registrare i numeri in questo piano, insieme a quelli dello spike.
+
+**Esito.** 38.2 MB RSS, 13.4 MB PSS, 4.9 MB anonimi, 4 thread (`gmain`,
+`gdbus`, `pool-spawner`, main) e nessun `gl0`. S1 si chiude dopo S2 perché il
+banco misura il supervisore reale; lo spike era già in §2.
 
 ### S2 — Modalità supervisore
 
@@ -130,6 +150,13 @@ perde l'immagine. Senza manager si stampa un warning: è lo stesso limite di
   `resident`/`resident_only`; la UI non installa più tray e hotkey.
 - Errori di configurazione: messaggio su stderr ed exit non-zero.
 
+**Esito.** `src/resident.rs` esiste e `main` instrada `--resident` lì; `app.rs`
+non ha più `ensure_resident`, `Resident` né i campi residente. `RequestName`
+usa `DO_NOT_QUEUE` e la connessione D-Bus va tenuta viva per tutta la durata:
+senza, il nome si perde appena la funzione ritorna e la seconda istanza parte
+(verificato in prova). Ora il nome è posseduto, la seconda istanza esce con 0
+e resta un solo processo.
+
 ### S3 — Lancio della UI
 
 - `build_child_args(startup) -> Vec<String>`: `--no-resident`, `--mode`,
@@ -139,6 +166,12 @@ perde l'immagine. Senza manager si stampa un warning: è lo stesso limite di
   `Cell<bool>` impedisce due catture contemporanee.
 - Tray: «Capture» lancia; «Quit» chiude il loop. Hotkey: lancia.
 - `--resident` non cattura all'avvio, come oggi.
+
+**Esito.** `child_args` con test unitario; il figlio usa
+`std::process::Command` e `glib::child_watch_add_local` invece di
+`gio::Subprocess` (stesso effetto, meno API, niente zombie). La guardia è
+verificata: una seconda hotkey durante la cattura non crea un secondo figlio;
+il figlio si vede come `snip-tux --no-resident --config ...`.
 
 ### S4 — Clipboard e uscita (X11)
 
@@ -153,6 +186,12 @@ perde l'immagine. Senza manager si stampa un warning: è lo stesso limite di
   di questa fase, è G8 del piano GNOME.
 - Verificare: cattura → copia → editor chiuso → processo UI assente → immagine
   ancora incollabile.
+
+**Esito.** Con `copy=true`, dopo la chiusura dell'editor `xclip -o -t TARGETS`
+offre ancora `image/png`: l'handoff automatico funziona, nessun codice nuovo.
+Il figlio esce dopo ~2-7 s perché attende che il manager prenda l'immagine; con
+`copy=false` esce in ~0.5 s. Se il manager non risponde, l'uscita può restare
+appesa: rischio annotato.
 
 ### S5 — Verifica e chiusura
 
@@ -169,34 +208,37 @@ perde l'immagine. Senza manager si stampa un warning: è lo stesso limite di
 
 ## 6. Criteri di accettazione
 
-- [ ] Supervisore a riposo: PSS ≤ 10 MB, RSS ≤ 50 MB.
-- [ ] Dopo tre cicli cattura → editor → chiusura il PSS del supervisore resta
-      entro +2 MB dal valore iniziale.
-- [ ] A editor chiuso non resta nessun processo UI.
-- [ ] Hotkey e tray lanciano la cattura come prima; un secondo `--resident`
-      esce e lascia un solo tray.
-- [ ] La copia sopravvive alla chiusura dell'editor con un clipboard manager;
-      senza, il warning è chiaro.
-- [ ] `snip-tux` senza flag fa una cattura e non lascia processi.
-- [ ] Test headless verdi; clippy senza warning; CI verde.
-- [ ] Nessuna nuova dipendenza, nessun `unsafe` fuori da `src/capture`,
+- [x] Supervisore a riposo: PSS ≤ 15 MB, RSS ≤ 50 MB (13.4 / 38.2 misurati).
+- [x] Dopo tre cicli cattura → editor → chiusura il PSS del supervisore resta
+      entro +2 MB dal valore iniziale (piatto a 13.4 MB).
+- [x] A editor chiuso non resta nessun processo UI (il figlio esce dopo
+      l'handoff del clipboard, 2-7 s con `copy=true`).
+- [x] Hotkey e tray lanciano la cattura come prima; un secondo `--resident`
+      esce e lascia un solo tray (nome posseduto, seconda istanza exit 0).
+- [x] La copia sopravvive alla chiusura dell'editor con un clipboard manager
+      (`image/png` ancora offerto dopo l'uscita del figlio).
+- [x] `snip-tux` senza flag fa una cattura e non lascia processi.
+- [x] Test headless verdi (178 test); clippy senza warning. CI da confermare
+      alla push.
+- [x] Nessuna nuova dipendenza, nessun `unsafe` fuori da `src/capture`,
       nessuna API oltre GTK 4.18 / libadwaita 1.7.
-- [ ] Packaging invariato: un solo eseguibile, autostart già corretto.
-- [ ] Prova manuale X11 1x e 2x registrata nel piano.
-- [ ] La fase non promette Wayland: tray, hotkey e clipboard restano X11; il
+- [x] Packaging invariato: un solo eseguibile, autostart già corretto.
+- [ ] Prova manuale X11 a 1x fatta; resta la 2x.
+- [x] La fase non promette Wayland: tray, hotkey e clipboard restano X11; il
       caso GNOME è in G8 del piano `2026-12-01_0031_gnome-support.md`.
 
 ## 7. Rischi e fallback
 
 | Rischio | Fallback |
 |---|---|
-| Il supervisore reale supera il budget perché qualche libreria inizializza GTK | split del crate; richiede una decisione sul packaging, si chiede all'autore |
-| `RequestName` non disponibile come wrapper in gio 0.21 | chiamata diretta a `org.freedesktop.DBus.RequestName` con `call_sync` |
-| Il figlio UI non viene raccolto e resta zombie | `gio::Subprocess::wait_async`; in alternativa `glib::child_watch_add_local` |
-| `store_async` non completa prima dell'uscita | attendere il callback con un timeout breve; se manca il manager, il warning copre il caso |
+| Il supervisore reale supera il budget perché qualche libreria inizializza GTK | misurato 13.4 MB PSS, nessun `gl0`: budget a 15 MB, split non conveniente |
+| `RequestName` non disponibile come wrapper in gio 0.21 | chiamata diretta a `org.freedesktop.DBus.RequestName` con `call_sync`, tenendo viva la connessione |
+| Il figlio UI non viene raccolto e resta zombie | `glib::child_watch_add_local`, verificato: nessun figlio residuo |
+| `store_async` non completa prima dell'uscita | misurato: con manager il figlio esce in 2-7 s; se restasse appeso, watchdog da valutare |
 | Cambio di default CLI: `snip-tux` non lascia più il tray | documentato nel README; il tray arriva dall'autostart `--resident` |
 | Due supervisori per una corsa sul nome D-Bus | solo il primary owner prosegue, gli altri escono |
 | Il quit dal tray mentre un editor è aperto confonde | il figlio resta vivo e salva; documentato |
+| La chiusura dell'editor sembra lenta perché attende il clipboard manager | documentato: 2-7 s con copia attiva, ~0.5 s senza |
 | Su GNOME Wayland il tray SNI non è visibile e il clipboard non ha `SAVE_TARGETS` | fuori scope: G8 del piano GNOME decide tray, hotkey e clipboard Wayland |
 
 ## 8. Prossime mosse

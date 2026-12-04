@@ -12,6 +12,7 @@ use clap::{Parser, ValueEnum};
 use snip_tux::app;
 use snip_tux::config::{CaptureMode as ConfigCaptureMode, Config};
 use snip_tux::editor::ocr;
+use snip_tux::resident;
 
 const UNSUPPORTED_EXIT_CODE: u8 = 3;
 
@@ -55,18 +56,17 @@ struct Cli {
     #[arg(long)]
     no_editor: bool,
 
-    /// Do not stay in the background after the capture.
-    ///
-    /// The tray and the shortcut keep the process alive by default. Scripts
-    /// that expect the command to return must pass this flag.
+    /// Accepted for compatibility: the capture UI always exits after the
+    /// capture. The tray and the shortcut come from `--resident`.
     #[arg(long)]
     no_resident: bool,
 
-    /// Start in the background without capturing.
+    /// Run the tray and global shortcut supervisor in the background.
     ///
-    /// This is what the autostart entry runs: the tray and the shortcut come
-    /// up, and the first hotkey press starts a capture.
-    #[arg(long)]
+    /// This is what the autostart entry runs. The supervisor holds no GTK
+    /// state; every capture is a separate process that exits when the editor
+    /// closes.
+    #[arg(long, conflicts_with = "no_resident")]
     resident: bool,
 
     /// Use an alternative configuration file.
@@ -295,12 +295,28 @@ fn main() -> ExitCode {
         CaptureMode::Freeform => ConfigCaptureMode::Freeform,
     });
 
+    let delay = Duration::from_secs(cli.delay);
+
+    if cli.no_resident {
+        tracing::debug!("--no-resident is the default: the capture UI does not linger");
+    }
+
+    if cli.resident {
+        return ExitCode::from(
+            resident::run(resident::Options {
+                mode,
+                delay,
+                no_editor: cli.no_editor,
+                config_path,
+            })
+            .get(),
+        );
+    }
+
     let startup = app::Startup {
         mode,
-        delay: Duration::from_secs(cli.delay),
+        delay,
         open_editor: !cli.no_editor,
-        resident: !cli.no_resident,
-        resident_only: cli.resident,
         config_path,
     };
 

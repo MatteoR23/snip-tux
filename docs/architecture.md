@@ -106,6 +106,26 @@ veil plus a cut-out, so the selected pixels are literally the captured ones.
 - Wayland screencopy uses a dedicated `wayland-client` connection and blocking
   dispatch in the worker thread; the GTK connection is used only for surfaces.
 
+## Resident supervisor
+
+`--resident` runs a supervisor with a GLib main loop: config, the X11 key grab
+and the StatusNotifierItem. It never calls `gtk4::init()`: linking GTK costs
+about 2 MB PSS, initializing it brings in the whole GL stack. A capture is a
+child process started with `--no-resident`; it exits when the editor closes, so
+image buffers and GTK/GL state are not kept between captures.
+
+- Single instance: the supervisor owns
+  `io.github.MatteoR23.SnipTux.Resident` with `RequestName`; a second
+  `--resident` exits quietly. The bus connection must outlive the request.
+- The child is tracked with `glib::child_watch_add_local`; a second activation
+  while a capture is running is ignored.
+- Measured: 38 MB RSS / 13 MB PSS, 4 threads, no GL thread; after the child
+  exits the supervisor returns to the same baseline.
+- Clipboard: on X11 GDK hands the selection to the clipboard manager when
+  `GtkApplication` shuts down (`SAVE_TARGETS`). With a manager the image
+  survives the child, but the shutdown can take a few seconds while the manager
+  fetches it. Without a manager the image dies with the process.
+
 ## Memory and window lifetime
 
 - One editor keeps the base image (RGBA) plus one cairo surface (ARGB32)
@@ -128,8 +148,8 @@ veil plus a cut-out, so the selected pixels are literally the captured ones.
   image and editor surface on mmap.
 - Measured on X11 1x with two 1920×1080 outputs: ~61 MB PSS for the resident
   process, ~+25 MB for an open editor, no growth per capture after the first.
-  GTK/Mesa stay mapped for the life of the process; the headless supervisor
-  phase exists to drop that cost by keeping the UI in a separate process.
+  GTK/Mesa stay mapped for the life of a UI process; the resident supervisor
+  drops that cost by keeping the UI in a separate process.
 
 ## Security and robustness
 
