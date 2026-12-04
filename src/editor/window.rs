@@ -9,7 +9,7 @@
 //! The window owns no state of its own beyond widgets: every edit goes through
 //! [`view::Preview`], so the model stays testable without a display.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -19,9 +19,10 @@ use libadwaita::prelude::*;
 
 use super::Document;
 use super::ocr;
-use super::view::Preview;
+use super::style::{StyleBar, StyleSaver};
+use super::view::{Preview, ViewZoom};
 use crate::clipboard;
-use crate::config::{Config, Tool, Zoom};
+use crate::config::{Config, EditorConfig, Tool};
 use crate::ui;
 
 /// Tools in the strip, in interaction order.
@@ -30,6 +31,8 @@ const TOOLS: &[(Tool, ui::icons::Icon, &str)] = &[
     (Tool::Highlighter, ui::icons::Icon::Highlighter, "Highlight"),
     (Tool::Eraser, ui::icons::Icon::Eraser, "Erase"),
     (Tool::Ruler, ui::icons::Icon::Ruler, "Line"),
+    (Tool::Rectangle, ui::icons::Icon::Rectangle, "Rect"),
+    (Tool::Ellipse, ui::icons::Icon::Ellipse, "Ellipse"),
     (Tool::Crop, ui::icons::Icon::Crop, "Crop"),
 ];
 
@@ -38,8 +41,10 @@ pub fn open(
     application: &adw::Application,
     document: Document,
     config: Config,
+    style: Rc<RefCell<EditorConfig>>,
+    saver: Rc<StyleSaver>,
 ) -> adw::ApplicationWindow {
-    let preview = Preview::new(document, &config.editor);
+    let preview = Preview::new(document, &style.borrow());
     let (initial_width, initial_height) = preview.output_size();
 
     let window = adw::ApplicationWindow::builder()
@@ -51,6 +56,21 @@ pub fn open(
 
     ui::apply_window_icon(&window);
 
+    // The style bar needs the window as the parent of the colour dialog, so it
+    // is built before the header that uses nothing from it.
+    let style_bar = {
+        let preview = preview.clone();
+        let saver = Rc::clone(&saver);
+        let on_commit: Rc<dyn Fn(EditorConfig)> = Rc::new(move |editor| {
+            preview.set_pen(editor.pen_color, editor.pen_width, editor.pen_pattern);
+            preview.set_highlighter(editor.highlighter_color, editor.highlighter_width);
+            preview.set_shape(editor.shape_color, editor.shape_width, editor.shape_pattern);
+            saver.schedule(editor);
+        });
+
+        Rc::new(StyleBar::new(&window, Rc::clone(&style), on_commit))
+    };
+
     let header = adw::HeaderBar::new();
     let title = adw::WindowTitle::new(
         "Snip Tux",
@@ -61,7 +81,7 @@ pub fn open(
     let undo = ui::icon_button(ui::icons::Icon::Undo, "Undo the last stroke (Ctrl+Z)");
     let redo = ui::icon_button(ui::icons::Icon::Redo, "Redo (Ctrl+Shift+Z)");
     let zoom = ui::icon_button(ui::icons::Icon::Zoom, "Toggle fit / 100%");
-    let zoom_label_widget = gtk4::Label::new(Some(zoom_label(preview.zoom())));
+    let zoom_label_widget = gtk4::Label::new(Some(&zoom_label(preview.zoom())));
     let zoom_content = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
     zoom_content.set_valign(gtk4::Align::Center);
     zoom_content.append(&ui::icons::widget(ui::icons::Icon::Zoom));
@@ -100,16 +120,22 @@ pub fn open(
 
         button.connect_toggled({
             let preview = preview.clone();
+            let style_bar = Rc::clone(&style_bar);
             let tool = *tool;
             move |button| {
                 if button.is_active() {
                     preview.set_tool(tool);
+                    style_bar.show_for(tool);
                 }
             }
         });
 
         tools.append(&button);
     }
+
+    tools.append(style_bar.widget());
+    style_bar.show_for(style.borrow().default_tool);
+    tools.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
 
     // --- overflow menu ------------------------------------------------
     let more = gtk4::MenuButton::new();
@@ -188,9 +214,18 @@ pub fn open(
     }
     {
         let preview = preview.clone();
+        let zoom_label_widget = zoom_label_widget.clone();
         zoom.connect_clicked(move |_| {
             preview.toggle_zoom();
-            zoom_label_widget.set_text(zoom_label(preview.zoom()));
+            zoom_label_widget.set_text(&zoom_label(preview.zoom()));
+        });
+    }
+    {
+        // Ctrl+wheel changes the zoom inside the canvas; the header label has
+        // to follow it, not only the button.
+        let zoom_label_widget = zoom_label_widget.clone();
+        preview.connect_zoom(move |zoom| {
+            zoom_label_widget.set_text(&zoom_label(zoom));
         });
     }
     {
@@ -359,12 +394,27 @@ pub fn open(
         });
     }
     {
-        let preview = preview.clone();
         let changed = preview.clone();
         let title = title.clone();
+        let undo = undo.clone();
+        let redo = redo.clone();
         preview.connect_changed(move || {
             let (width, height) = changed.output_size();
             title.set_subtitle(&format!("{width} × {height} px"));
+            undo.set_sensitive(changed.can_undo());
+            redo.set_sensitive(changed.can_redo());
+        });
+    }
+
+    // The history starts empty: a fresh capture has nothing to undo.
+    undo.set_sensitive(preview.can_undo());
+    redo.set_sensitive(preview.can_redo());
+
+    {
+        let saver = Rc::clone(&saver);
+        window.connect_close_request(move |_| {
+            saver.flush();
+            glib::Propagation::Proceed
         });
     }
 
@@ -379,9 +429,9 @@ fn menu_item(label: &str) -> gtk4::Button {
     button
 }
 
-fn zoom_label(zoom: Zoom) -> &'static str {
+fn zoom_label(zoom: ViewZoom) -> String {
     match zoom {
-        Zoom::Fit => "Fit",
-        Zoom::Percent100 => "100%",
+        ViewZoom::Fit => "Fit".to_owned(),
+        ViewZoom::Percent(percent) => format!("{percent}%"),
     }
 }

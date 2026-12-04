@@ -181,6 +181,16 @@ pub enum Zoom {
     Percent100,
 }
 
+/// How the outline of an annotation is painted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StrokePattern {
+    #[default]
+    Solid,
+    Dashed,
+    Dotted,
+}
+
 /// Annotation tools.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -190,6 +200,8 @@ pub enum Tool {
     Highlighter,
     Eraser,
     Ruler,
+    Rectangle,
+    Ellipse,
     Crop,
 }
 
@@ -262,8 +274,12 @@ pub struct EditorConfig {
     pub default_tool: Tool,
     pub pen_color: Color,
     pub pen_width: u32,
+    pub pen_pattern: StrokePattern,
     pub highlighter_color: Color,
     pub highlighter_width: u32,
+    pub shape_color: Color,
+    pub shape_width: u32,
+    pub shape_pattern: StrokePattern,
     pub zoom: Zoom,
 }
 
@@ -273,8 +289,12 @@ impl Default for EditorConfig {
             default_tool: Tool::Pen,
             pen_color: Color::rgb(0xe0, 0x1b, 0x24),
             pen_width: 4,
+            pen_pattern: StrokePattern::Solid,
             highlighter_color: Color::rgb(0xff, 0xd4, 0x00),
             highlighter_width: 18,
+            shape_color: Color::rgb(0xe0, 0x1b, 0x24),
+            shape_width: 4,
+            shape_pattern: StrokePattern::Solid,
             zoom: Zoom::Fit,
         }
     }
@@ -411,6 +431,10 @@ impl Config {
             bail!("editor.highlighter_width must be greater than zero");
         }
 
+        if self.editor.shape_width == 0 {
+            bail!("editor.shape_width must be greater than zero");
+        }
+
         if self.hotkey.enabled {
             crate::hotkey::Accelerator::parse(&self.hotkey.accelerator)
                 .context("invalid hotkey.accelerator")?;
@@ -512,6 +536,11 @@ impl Config {
         );
         set_string(
             document,
+            &["editor", "pen_pattern"],
+            pattern_name(self.editor.pen_pattern),
+        );
+        set_string(
+            document,
             &["editor", "highlighter_color"],
             &self.editor.highlighter_color.to_string(),
         );
@@ -519,6 +548,21 @@ impl Config {
             document,
             &["editor", "highlighter_width"],
             i64::from(self.editor.highlighter_width),
+        );
+        set_string(
+            document,
+            &["editor", "shape_color"],
+            &self.editor.shape_color.to_string(),
+        );
+        set_integer(
+            document,
+            &["editor", "shape_width"],
+            i64::from(self.editor.shape_width),
+        );
+        set_string(
+            document,
+            &["editor", "shape_pattern"],
+            pattern_name(self.editor.shape_pattern),
         );
         set_string(
             document,
@@ -551,12 +595,22 @@ fn mode_name(mode: CaptureMode) -> &'static str {
     }
 }
 
+fn pattern_name(pattern: StrokePattern) -> &'static str {
+    match pattern {
+        StrokePattern::Solid => "solid",
+        StrokePattern::Dashed => "dashed",
+        StrokePattern::Dotted => "dotted",
+    }
+}
+
 fn tool_name(tool: Tool) -> &'static str {
     match tool {
         Tool::Pen => "pen",
         Tool::Highlighter => "highlighter",
         Tool::Eraser => "eraser",
         Tool::Ruler => "ruler",
+        Tool::Rectangle => "rectangle",
+        Tool::Ellipse => "ellipse",
         Tool::Crop => "crop",
     }
 }
@@ -637,8 +691,12 @@ mod tests {
         assert_eq!(config.editor.default_tool, Tool::Pen);
         assert_eq!(config.editor.pen_color.to_string(), "#e01b24");
         assert_eq!(config.editor.pen_width, 4);
+        assert_eq!(config.editor.pen_pattern, StrokePattern::Solid);
         assert_eq!(config.editor.highlighter_color.to_string(), "#ffd400");
         assert_eq!(config.editor.highlighter_width, 18);
+        assert_eq!(config.editor.shape_color.to_string(), "#e01b24");
+        assert_eq!(config.editor.shape_width, 4);
+        assert_eq!(config.editor.shape_pattern, StrokePattern::Solid);
         assert_eq!(config.editor.zoom, Zoom::Fit);
         assert!(config.hotkey.enabled);
         assert_eq!(config.hotkey.accelerator, "<Super><Shift>s");

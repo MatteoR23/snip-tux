@@ -118,7 +118,14 @@ pub fn apply_window_icon<W: IsA<gtk4::Window>>(window: &W) {
         });
 }
 
-fn rounded_rectangle(cr: &Context, x: f64, y: f64, width: f64, height: f64, radius: f64) {
+pub(crate) fn rounded_rectangle(
+    cr: &Context,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    radius: f64,
+) {
     use std::f64::consts::{FRAC_PI_2, PI};
 
     cr.new_sub_path();
@@ -199,6 +206,25 @@ const STYLES: &str = r#"
 .snip-menu button {
     padding: 6px 12px;
     border-radius: 6px;
+}
+
+.snip-stylebar {
+    padding: 4px;
+    border-radius: 8px;
+    background-color: alpha(@window_fg_color, 0.05);
+}
+
+.snip-swatch {
+    padding: 1px;
+    min-height: 0;
+}
+
+.snip-swatch-selected {
+    box-shadow: 0 0 0 2px @accent_bg_color;
+}
+
+.snip-stylebar scale trough {
+    min-height: 6px;
 }
 "#;
 

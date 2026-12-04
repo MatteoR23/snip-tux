@@ -134,6 +134,7 @@ impl Document {
 mod tests {
     use super::*;
     use crate::config::Color;
+    use crate::config::StrokePattern;
     use crate::editor::annotations::StrokeKind;
     use image::Rgba;
 
@@ -181,9 +182,13 @@ mod tests {
     #[test]
     fn annotations_are_flattened_into_the_rendered_image() {
         let mut document = document(20, 20);
-        document
-            .annotations_mut()
-            .begin(StrokeKind::Pen, Color::rgb(255, 0, 0), 4, (0.0, 10.0));
+        document.annotations_mut().begin(
+            StrokeKind::Pen,
+            Color::rgb(255, 0, 0),
+            4,
+            StrokePattern::Solid,
+            (0.0, 10.0),
+        );
         document.annotations_mut().extend((20.0, 10.0));
         assert!(document.annotations_mut().finish());
 
@@ -194,9 +199,13 @@ mod tests {
     #[test]
     fn the_render_follows_the_crop_origin() {
         let mut document = document(20, 20);
-        document
-            .annotations_mut()
-            .begin(StrokeKind::Pen, Color::rgb(0, 0, 0), 3, (5.0, 13.0));
+        document.annotations_mut().begin(
+            StrokeKind::Pen,
+            Color::rgb(0, 0, 0),
+            3,
+            StrokePattern::Solid,
+            (5.0, 13.0),
+        );
         document.annotations_mut().extend((15.0, 13.0));
         document.annotations_mut().finish();
 

@@ -23,8 +23,12 @@ jpeg_quality = 92
 default_tool = "pen"
 pen_color = "#e01b24"
 pen_width = 4
+pen_pattern = "solid" # solid | dashed | dotted
 highlighter_color = "#ffd400"
 highlighter_width = 18
+shape_color = "#e01b24"
+shape_width = 4
+shape_pattern = "solid" # solid | dashed | dotted
 zoom = "fit" # fit | 100
 
 [hotkey]

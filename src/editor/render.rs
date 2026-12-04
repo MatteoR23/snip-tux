@@ -11,11 +11,13 @@
 
 use image::{Rgba, RgbaImage};
 
-use super::annotations::{Stroke, StrokeKind};
+use super::annotations::{Stroke, StrokeKind, outline};
+use crate::config::StrokePattern;
 
 /// Draw one stroke onto the image.
 pub fn draw_stroke(image: &mut RgbaImage, stroke: &Stroke) {
-    if stroke.points.len() < 2 {
+    let path = outline(stroke);
+    if path.len() < 2 {
         return;
     }
 
@@ -23,8 +25,115 @@ pub fn draw_stroke(image: &mut RgbaImage, stroke: &Stroke) {
     let radius = f64::from(stroke.width.max(1)) / 2.0;
     let opacity = stroke.opacity.clamp(0.0, 1.0);
 
-    for segment in stroke.points.windows(2) {
-        draw_segment(image, segment[0], segment[1], radius, color, opacity);
+    match stroke.pattern {
+        StrokePattern::Solid => {
+            for segment in path.windows(2) {
+                draw_segment(image, segment[0], segment[1], radius, color, opacity);
+            }
+        }
+        StrokePattern::Dashed => {
+            draw_dashed(image, &path, radius, color, opacity, stroke.width);
+        }
+        StrokePattern::Dotted => {
+            draw_dotted(image, &path, radius, color, opacity, stroke.width);
+        }
+    }
+}
+
+/// Dash and gap lengths, derived from the stroke width so the pattern stays
+/// readable at every size.
+pub fn dash_lengths(width: u32) -> (f64, f64) {
+    let width = f64::from(width.max(1));
+    ((width * 3.0).max(6.0), (width * 2.0).max(4.0))
+}
+
+/// Paint alternating dashes and gaps along the path.
+fn draw_dashed(
+    image: &mut RgbaImage,
+    path: &[(f64, f64)],
+    radius: f64,
+    color: [u8; 3],
+    opacity: f64,
+    width: u32,
+) {
+    let (dash, gap) = dash_lengths(width);
+    let cycle = dash + gap;
+    let mut phase = 0.0;
+
+    for segment in path.windows(2) {
+        let (a, b) = (segment[0], segment[1]);
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let length = dx.hypot(dy);
+        if length <= f64::EPSILON {
+            continue;
+        }
+
+        let (ux, uy) = (dx / length, dy / length);
+        let mut offset = 0.0;
+
+        while offset < length {
+            let remaining = if phase < dash {
+                dash - phase
+            } else {
+                cycle - phase
+            };
+            let step = remaining.min(length - offset).max(0.0);
+
+            if phase < dash && step > f64::EPSILON {
+                draw_segment(
+                    image,
+                    (a.0 + ux * offset, a.1 + uy * offset),
+                    (a.0 + ux * (offset + step), a.1 + uy * (offset + step)),
+                    radius,
+                    color,
+                    opacity,
+                );
+            }
+
+            offset += step;
+            phase += step;
+            if phase >= cycle {
+                phase -= cycle;
+            }
+        }
+    }
+}
+
+/// Distance between the dots of a dotted stroke.
+pub fn dot_step(width: u32) -> f64 {
+    (f64::from(width.max(1)) * 2.0).max(4.0)
+}
+
+/// Paint round dots at a regular arc-length step.
+fn draw_dotted(
+    image: &mut RgbaImage,
+    path: &[(f64, f64)],
+    radius: f64,
+    color: [u8; 3],
+    opacity: f64,
+    width: u32,
+) {
+    let step = dot_step(width);
+    let mut travelled = 0.0;
+    let mut next = 0.0;
+
+    for segment in path.windows(2) {
+        let (a, b) = (segment[0], segment[1]);
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let length = dx.hypot(dy);
+        if length <= f64::EPSILON {
+            continue;
+        }
+
+        while next <= travelled + length {
+            let t = (next - travelled) / length;
+            let point = (a.0 + dx * t, a.1 + dy * t);
+            // A zero-length segment is a disc of the stroke radius.
+            draw_segment(image, point, point, radius, color, opacity);
+            next += step;
+        }
+
+        travelled += length;
     }
 }
 
@@ -130,10 +239,21 @@ mod tests {
     use crate::config::Color;
 
     fn stroke(kind: StrokeKind, color: Color, width: u32, points: Vec<(f64, f64)>) -> Stroke {
+        patterned(kind, color, width, StrokePattern::Solid, points)
+    }
+
+    fn patterned(
+        kind: StrokeKind,
+        color: Color,
+        width: u32,
+        pattern: StrokePattern,
+        points: Vec<(f64, f64)>,
+    ) -> Stroke {
         Stroke {
             kind,
             color,
             width,
+            pattern,
             points,
             opacity: if kind == StrokeKind::Highlighter {
                 0.35
@@ -196,6 +316,72 @@ mod tests {
         let pen = stroke(StrokeKind::Pen, Color::rgb(9, 9, 9), 2, vec![(2.0, 2.0)]);
         draw_stroke(&mut image, &pen);
         assert_eq!(*image.get_pixel(2, 2), Rgba([0, 0, 0, 255]));
+    }
+
+    #[test]
+    fn a_dashed_stroke_leaves_gaps() {
+        let mut image = RgbaImage::from_pixel(100, 12, Rgba([255, 255, 255, 255]));
+        let dashed = patterned(
+            StrokeKind::Pen,
+            Color::rgb(0, 0, 0),
+            4,
+            StrokePattern::Dashed,
+            vec![(0.0, 6.0), (100.0, 6.0)],
+        );
+        draw_stroke(&mut image, &dashed);
+
+        // dash = 12, gap = 8: x=5 is painted, x=16 falls in the first gap.
+        assert_eq!(*image.get_pixel(5, 6), Rgba([0, 0, 0, 255]));
+        assert_eq!(*image.get_pixel(16, 6), Rgba([255, 255, 255, 255]));
+    }
+
+    #[test]
+    fn a_dotted_stroke_paints_discs_with_spaces_between() {
+        let mut image = RgbaImage::from_pixel(100, 12, Rgba([255, 255, 255, 255]));
+        let dotted = patterned(
+            StrokeKind::Pen,
+            Color::rgb(0, 0, 0),
+            4,
+            StrokePattern::Dotted,
+            vec![(0.0, 6.0), (100.0, 6.0)],
+        );
+        draw_stroke(&mut image, &dotted);
+
+        // step = 8: the first dot sits at x=0, the middle of the gap at x=4.
+        assert_eq!(*image.get_pixel(0, 6), Rgba([0, 0, 0, 255]));
+        assert_eq!(*image.get_pixel(4, 6), Rgba([255, 255, 255, 255]));
+    }
+
+    #[test]
+    fn a_rectangle_paints_its_border_only() {
+        let mut image = RgbaImage::from_pixel(40, 30, Rgba([255, 255, 255, 255]));
+        let rectangle = stroke(
+            StrokeKind::Rectangle,
+            Color::rgb(0, 0, 0),
+            4,
+            vec![(5.0, 5.0), (35.0, 25.0)],
+        );
+        draw_stroke(&mut image, &rectangle);
+
+        assert_eq!(*image.get_pixel(5, 15), Rgba([0, 0, 0, 255]));
+        assert_eq!(*image.get_pixel(20, 5), Rgba([0, 0, 0, 255]));
+        assert_eq!(*image.get_pixel(20, 15), Rgba([255, 255, 255, 255]));
+    }
+
+    #[test]
+    fn an_ellipse_paints_its_arc_only() {
+        let mut image = RgbaImage::from_pixel(60, 40, Rgba([255, 255, 255, 255]));
+        let ellipse = stroke(
+            StrokeKind::Ellipse,
+            Color::rgb(0, 0, 0),
+            4,
+            vec![(10.0, 10.0), (50.0, 30.0)],
+        );
+        draw_stroke(&mut image, &ellipse);
+
+        // Left extreme of the ellipse, on the horizontal diameter.
+        assert_eq!(*image.get_pixel(10, 20), Rgba([0, 0, 0, 255]));
+        assert_eq!(*image.get_pixel(30, 20), Rgba([255, 255, 255, 255]));
     }
 
     #[test]

@@ -16,6 +16,10 @@ use gtk4::prelude::*;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
     Rectangle,
+    Ellipse,
+    PatternSolid,
+    PatternDashed,
+    PatternDotted,
     Window,
     Fullscreen,
     Freeform,
@@ -50,6 +54,31 @@ pub fn paint(icon: Icon, cr: &Context, x: f64, y: f64, size: f64, rgba: (f64, f6
         Icon::Rectangle => {
             cr.set_dash(&[2.0, 2.0], 0.0);
             cr.rectangle(2.6, 3.6, 10.8, 8.8);
+        }
+        Icon::Ellipse => {
+            // Slightly wider than tall, the way a selection oval looks.
+            let _ = cr.save();
+            cr.translate(8.0, 8.0);
+            cr.scale(1.0, 0.72);
+            cr.arc(0.0, 0.0, 5.6, 0.0, std::f64::consts::TAU);
+            let _ = cr.restore();
+        }
+        Icon::PatternSolid => {
+            cr.move_to(2.0, 8.0);
+            cr.line_to(14.0, 8.0);
+        }
+        Icon::PatternDashed => {
+            cr.set_dash(&[3.0, 2.0], 0.0);
+            cr.move_to(2.0, 8.0);
+            cr.line_to(14.0, 8.0);
+        }
+        Icon::PatternDotted => {
+            for x in [2.5, 6.5, 10.5, 14.0] {
+                cr.move_to(x, 8.0);
+                cr.line_to(x, 8.0);
+            }
+            cr.set_line_cap(gtk4::cairo::LineCap::Round);
+            cr.set_line_width(2.2);
         }
         Icon::Window => {
             cr.rectangle(2.6, 3.2, 10.8, 9.6);
@@ -240,6 +269,10 @@ mod tests {
 
     const ALL: &[Icon] = &[
         Icon::Rectangle,
+        Icon::Ellipse,
+        Icon::PatternSolid,
+        Icon::PatternDashed,
+        Icon::PatternDotted,
         Icon::Window,
         Icon::Fullscreen,
         Icon::Freeform,

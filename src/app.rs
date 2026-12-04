@@ -21,8 +21,9 @@ use libadwaita::prelude::*;
 
 use crate::capture::{self, PixelSource, compose_selection};
 use crate::clipboard;
-use crate::config::{CaptureMode, Config, FullscreenScope};
+use crate::config::{CaptureMode, Config, EditorConfig, FullscreenScope};
 use crate::display::virtual_bounds;
+use crate::editor::style::StyleSaver;
 use crate::editor::{Document, export, window as editor_window};
 use crate::hotkey;
 use crate::overlay::{self, SelectionMode};
@@ -64,6 +65,10 @@ struct Runtime {
     startup: Startup,
     resident: RefCell<Option<Resident>>,
     capturing: Cell<bool>,
+    /// The editor style shared by every window, so a choice survives the next
+    /// capture. Created on first use, after the configuration is loaded.
+    editor_style: RefCell<Option<Rc<RefCell<EditorConfig>>>>,
+    style_saver: RefCell<Option<Rc<StyleSaver>>>,
     /// False after the first activation, so `--resident` captures only from
     /// the second one (a hotkey or tray click) onwards.
     first_activation: Cell<bool>,
@@ -89,6 +94,8 @@ pub fn run(startup: Startup) -> glib::ExitCode {
         startup,
         resident: RefCell::new(None),
         capturing: Cell::new(false),
+        editor_style: RefCell::new(None),
+        style_saver: RefCell::new(None),
         first_activation: Cell::new(true),
     });
     application.connect_activate(move |application| {
@@ -206,12 +213,35 @@ fn ensure_resident(application: &adw::Application, runtime: &Runtime, config: &C
     });
 }
 
+impl Runtime {
+    /// The shared editor style and its writer, created on first use.
+    fn style(&self, editor: EditorConfig) -> (Rc<RefCell<EditorConfig>>, Rc<StyleSaver>) {
+        let mut style = self.editor_style.borrow_mut();
+        if style.is_none() {
+            *style = Some(Rc::new(RefCell::new(editor)));
+            *self.style_saver.borrow_mut() =
+                Some(StyleSaver::new(self.startup.config_path.clone()));
+        }
+
+        (
+            Rc::clone(style.as_ref().expect("initialised above")),
+            Rc::clone(
+                self.style_saver
+                    .borrow()
+                    .as_ref()
+                    .expect("initialised above"),
+            ),
+        )
+    }
+}
+
 fn begin_capture(
     application: &adw::Application,
     mode: CaptureMode,
     runtime: Rc<Runtime>,
     config: Config,
 ) {
+    let (style, saver) = runtime.style(config.editor.clone());
     // The capture runs with no window on screen. GtkApplication releases its own
     // hold when the last window closes, and with none ever created the main loop
     // would end before the timeout fires, so hold the application for the
@@ -230,6 +260,8 @@ fn begin_capture(
                     &runtime.startup,
                     &config,
                     resident,
+                    Rc::clone(&style),
+                    Rc::clone(&saver),
                 );
             }
             Ok(None) => {
@@ -341,6 +373,8 @@ fn finish(
     startup: &Startup,
     config: &Config,
     resident: bool,
+    style: Rc<RefCell<EditorConfig>>,
+    saver: Rc<StyleSaver>,
 ) {
     if config.after_capture.copy {
         if let Err(error) = clipboard::copy_image(&document.render()) {
@@ -356,7 +390,7 @@ fn finish(
     }
 
     if startup.open_editor && config.after_capture.open_editor {
-        editor_window::open(&application, document, config.clone());
+        editor_window::open(&application, document, config.clone(), style, saver);
         return;
     }
 

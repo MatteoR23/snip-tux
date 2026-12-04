@@ -9,7 +9,7 @@
 //! by [`super::render`] on export. They describe the same strokes, so the two
 //! paths agree on geometry; only antialiasing differs.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -18,20 +18,36 @@ use gtk4::cairo::{Format, ImageSurface};
 use gtk4::prelude::*;
 use image::{RgbaImage, imageops};
 
-use super::annotations::{Stroke, StrokeKind};
+use super::annotations::{Stroke, StrokeKind, outline};
 use super::document::Document;
 use super::export;
 use super::ocr::{self, Recognized};
-use crate::config::{Color, Config, EditorConfig, Tool, Zoom};
+use crate::config::{Color, Config, EditorConfig, StrokePattern, Tool, Zoom};
 use crate::display::Rect;
+
+/// How the preview is scaled.
+///
+/// `Fit` shows the whole image and never upscales; `Percent` pins one image
+/// pixel to `percent / 100` screen pixels and lets the canvas scroll.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ViewZoom {
+    Fit,
+    Percent(u32),
+}
+
+/// The zoom steps Ctrl+wheel moves through.
+const ZOOM_STEPS: [u32; 8] = [25, 50, 75, 100, 150, 200, 300, 400];
 
 /// State shared by the widget and its callbacks.
 struct State {
     document: Document,
-    zoom: Zoom,
+    zoom: ViewZoom,
     tool: Tool,
     pen: (Color, u32),
+    pen_pattern: StrokePattern,
     highlighter: (Color, u32),
+    shape: (Color, u32),
+    shape_pattern: StrokePattern,
     surface: Option<ImageSurface>,
     /// Drag anchor in image coordinates.
     drag_start: Option<(f64, f64)>,
@@ -75,10 +91,12 @@ pub struct Geometry {
     pub offset: (f64, f64),
 }
 
-/// Fit the image into the widget, or show it at 100%.
+/// Fit the image into the widget, or apply the requested percentage.
 ///
 /// `Fit` never upscales: a small capture is more readable at 1:1 than blown up.
-pub fn geometry(image: (u32, u32), widget: (i32, i32), zoom: Zoom) -> Geometry {
+/// At a fixed percentage the widget is exactly the scaled image, so the
+/// scrolling canvas owns the offset and this function returns zero.
+pub fn geometry(image: (u32, u32), widget: (i32, i32), zoom: ViewZoom) -> Geometry {
     let (image_width, image_height) = (f64::from(image.0), f64::from(image.1));
     let (widget_width, widget_height) = (f64::from(widget.0), f64::from(widget.1));
 
@@ -89,20 +107,106 @@ pub fn geometry(image: (u32, u32), widget: (i32, i32), zoom: Zoom) -> Geometry {
         };
     }
 
-    let scale = match zoom {
-        Zoom::Fit => (widget_width / image_width)
-            .min(widget_height / image_height)
-            .min(1.0),
-        Zoom::Percent100 => 1.0,
+    match zoom {
+        ViewZoom::Fit => {
+            let scale = (widget_width / image_width)
+                .min(widget_height / image_height)
+                .min(1.0);
+            Geometry {
+                scale,
+                offset: (
+                    (widget_width - image_width * scale) / 2.0,
+                    (widget_height - image_height * scale) / 2.0,
+                ),
+            }
+        }
+        ViewZoom::Percent(percent) => Geometry {
+            scale: f64::from(percent) / 100.0,
+            offset: (0.0, 0.0),
+        },
+    }
+}
+
+/// Size the canvas to the zoomed image; `Fit` fills the viewport instead.
+fn resize_for_zoom(area: &gtk4::DrawingArea, zoom: ViewZoom, image: (u32, u32)) {
+    match zoom {
+        ViewZoom::Fit => area.set_size_request(-1, -1),
+        ViewZoom::Percent(percent) => {
+            let scale = f64::from(percent) / 100.0;
+            area.set_size_request(
+                ((f64::from(image.0) * scale).round() as i32).max(1),
+                ((f64::from(image.1) * scale).round() as i32).max(1),
+            );
+        }
+    }
+}
+
+fn notify_zoom(on_zoom: &ZoomCallback, zoom: ViewZoom) {
+    if let Some(callback) = on_zoom.borrow().as_ref() {
+        callback(zoom);
+    }
+}
+
+/// Move through [`ZOOM_STEPS`], keeping the image point under the pointer.
+fn zoom_by(
+    area: &gtk4::DrawingArea,
+    scrolled: &gtk4::ScrolledWindow,
+    state: &Rc<RefCell<State>>,
+    pointer: &Rc<Cell<(f64, f64)>>,
+    steps: i32,
+) -> ViewZoom {
+    let (image, current_zoom) = {
+        let state = state.borrow();
+        (state.image_size(), state.zoom)
+    };
+    let current_geometry = geometry(image, (area.width(), area.height()), current_zoom);
+    let anchor = pointer.get();
+    let image_point = (
+        (anchor.0 - current_geometry.offset.0) / current_geometry.scale,
+        (anchor.1 - current_geometry.offset.1) / current_geometry.scale,
+    );
+
+    let current = match current_zoom {
+        ViewZoom::Fit => (current_geometry.scale * 100.0).round() as u32,
+        ViewZoom::Percent(percent) => percent,
+    };
+    let index = ZOOM_STEPS
+        .iter()
+        .position(|step| *step >= current)
+        .unwrap_or(ZOOM_STEPS.len() - 1);
+    let next = if steps > 0 {
+        (index + 1).min(ZOOM_STEPS.len() - 1)
+    } else {
+        index.saturating_sub(1)
     };
 
-    Geometry {
-        scale,
-        offset: (
-            (widget_width - image_width * scale) / 2.0,
-            (widget_height - image_height * scale) / 2.0,
-        ),
+    let percent = ZOOM_STEPS[next];
+    let zoom = ViewZoom::Percent(percent);
+    {
+        let mut state = state.borrow_mut();
+        state.zoom = zoom;
+        resize_for_zoom(area, zoom, image);
     }
+    area.queue_draw();
+
+    // Keep the image point under the pointer: once the new size is allocated,
+    // move the scrollbars by the difference between where that point sits now
+    // and where it was on screen before.
+    let horizontal = scrolled.hadjustment();
+    let vertical = scrolled.vadjustment();
+    let old_scroll = (horizontal.value(), vertical.value());
+    let scale = f64::from(percent) / 100.0;
+    let target = (
+        image_point.0 * scale - (anchor.0 - old_scroll.0),
+        image_point.1 * scale - (anchor.1 - old_scroll.1),
+    );
+
+    glib::idle_add_local_once(move || {
+        horizontal.set_value(target.0);
+        vertical.set_value(target.1);
+    });
+
+    zoom
 }
 
 /// Convert RGBA to the premultiplied BGRA buffer cairo's ARGB32 expects.
@@ -139,26 +243,36 @@ fn surface_from(image: &RgbaImage) -> Option<ImageSurface> {
     .ok()
 }
 
-/// Callback invoked after an edit, so the window can update its status line.
-type ChangedCallback = Rc<RefCell<Option<Box<dyn Fn()>>>>;
+/// Callbacks invoked after an edit, so the window can refresh what depends on
+/// the document: the size line, the undo/redo buttons, the style bar.
+type ChangedCallback = Rc<RefCell<Vec<Box<dyn Fn()>>>>;
 
 /// Callback invoked when text mode starts or ends.
 type TextModeCallback = Rc<RefCell<Option<Box<dyn Fn(bool)>>>>;
 
+/// Callback invoked when the zoom changes, so the window can update its label.
+type ZoomCallback = Rc<RefCell<Option<Box<dyn Fn(ViewZoom)>>>>;
+
 pub struct Preview {
     area: gtk4::DrawingArea,
+    scrolled: gtk4::ScrolledWindow,
     state: Rc<RefCell<State>>,
+    pointer: Rc<Cell<(f64, f64)>>,
     on_change: ChangedCallback,
     on_text: TextModeCallback,
+    on_zoom: ZoomCallback,
 }
 
 impl Clone for Preview {
     fn clone(&self) -> Self {
         Self {
             area: self.area.clone(),
+            scrolled: self.scrolled.clone(),
             state: Rc::clone(&self.state),
+            pointer: Rc::clone(&self.pointer),
             on_change: Rc::clone(&self.on_change),
             on_text: Rc::clone(&self.on_text),
+            on_zoom: Rc::clone(&self.on_zoom),
         }
     }
 }
@@ -167,10 +281,16 @@ impl Preview {
     pub fn new(document: Document, editor: &EditorConfig) -> Self {
         let state = Rc::new(RefCell::new(State {
             document,
-            zoom: editor.zoom,
+            zoom: match editor.zoom {
+                Zoom::Fit => ViewZoom::Fit,
+                Zoom::Percent100 => ViewZoom::Percent(100),
+            },
             tool: editor.default_tool,
             pen: (editor.pen_color, editor.pen_width),
+            pen_pattern: editor.pen_pattern,
             highlighter: (editor.highlighter_color, editor.highlighter_width),
+            shape: (editor.shape_color, editor.shape_width),
+            shape_pattern: editor.shape_pattern,
             surface: None,
             drag_start: None,
             crop_preview: None,
@@ -187,8 +307,16 @@ impl Preview {
         area.set_vexpand(true);
         area.set_focusable(true);
 
-        let on_change: ChangedCallback = Rc::new(RefCell::new(None));
+        let on_change: ChangedCallback = Rc::new(RefCell::new(Vec::new()));
         let on_text: TextModeCallback = Rc::new(RefCell::new(None));
+        let on_zoom: ZoomCallback = Rc::new(RefCell::new(None));
+        let pointer = Rc::new(Cell::new((0.0, 0.0)));
+
+        let scrolled = gtk4::ScrolledWindow::new();
+        scrolled.set_child(Some(&area));
+        scrolled.set_hexpand(true);
+        scrolled.set_vexpand(true);
+        scrolled.set_policy(gtk4::PolicyType::Automatic, gtk4::PolicyType::Automatic);
 
         area.set_draw_func({
             let state = Rc::clone(&state);
@@ -213,17 +341,34 @@ impl Preview {
                     let _ = cr.restore();
                 }
 
-                // Annotations, translated by the crop origin.
+                // Annotations, translated by the crop origin. The path comes
+                // from `outline`, the same function the exporter rasterizes,
+                // so a shape looks identical in the preview and in the file.
                 let (origin_x, origin_y) = state.crop_origin();
                 let draw = |stroke: &Stroke| {
                     let opacity = stroke.opacity;
                     let (r, g, b) = stroke.color.components();
                     cr.set_source_rgba(r, g, b, opacity);
-                    cr.set_line_width(f64::from(stroke.width) * geometry.scale);
+                    cr.set_line_width((f64::from(stroke.width) * geometry.scale).max(1.0));
                     cr.set_line_cap(gtk4::cairo::LineCap::Round);
                     cr.set_line_join(gtk4::cairo::LineJoin::Round);
 
-                    for (index, (x, y)) in stroke.points.iter().enumerate() {
+                    match stroke.pattern {
+                        StrokePattern::Solid => {
+                            cr.set_dash(&[], 0.0);
+                        }
+                        StrokePattern::Dashed => {
+                            let (dash, gap) = super::render::dash_lengths(stroke.width);
+                            cr.set_dash(&[dash * geometry.scale, gap * geometry.scale], 0.0);
+                        }
+                        StrokePattern::Dotted => {
+                            let step = super::render::dot_step(stroke.width);
+                            // A zero-length dash with round caps is a dot.
+                            cr.set_dash(&[0.01, step * geometry.scale], 0.0);
+                        }
+                    }
+
+                    for (index, (x, y)) in outline(stroke).iter().enumerate() {
                         let px = geometry.offset.0 + (x - origin_x) * geometry.scale;
                         let py = geometry.offset.1 + (y - origin_y) * geometry.scale;
                         if index == 0 {
@@ -330,20 +475,42 @@ impl Preview {
                 }
 
                 match state.tool {
-                    Tool::Pen | Tool::Highlighter | Tool::Ruler => {
-                        let (kind, color, width) = match state.tool {
-                            Tool::Pen => (StrokeKind::Pen, state.pen.0, state.pen.1),
+                    Tool::Pen
+                    | Tool::Highlighter
+                    | Tool::Ruler
+                    | Tool::Rectangle
+                    | Tool::Ellipse => {
+                        let (kind, color, width, pattern) = match state.tool {
                             Tool::Highlighter => (
                                 StrokeKind::Highlighter,
                                 state.highlighter.0,
                                 state.highlighter.1,
+                                StrokePattern::Solid,
                             ),
-                            _ => (StrokeKind::Ruler, state.pen.0, state.pen.1),
+                            Tool::Ruler => (
+                                StrokeKind::Ruler,
+                                state.pen.0,
+                                state.pen.1,
+                                state.pen_pattern,
+                            ),
+                            Tool::Rectangle => (
+                                StrokeKind::Rectangle,
+                                state.shape.0,
+                                state.shape.1,
+                                state.shape_pattern,
+                            ),
+                            Tool::Ellipse => (
+                                StrokeKind::Ellipse,
+                                state.shape.0,
+                                state.shape.1,
+                                state.shape_pattern,
+                            ),
+                            _ => (StrokeKind::Pen, state.pen.0, state.pen.1, state.pen_pattern),
                         };
                         state
                             .document
                             .annotations_mut()
-                            .begin(kind, color, width, point);
+                            .begin(kind, color, width, pattern, point);
                     }
                     Tool::Crop => {
                         state.crop_preview = Some(Rect::new(point.0 as i32, point.1 as i32, 0, 0));
@@ -387,7 +554,11 @@ impl Preview {
                 }
 
                 match state.tool {
-                    Tool::Pen | Tool::Highlighter | Tool::Ruler => {
+                    Tool::Pen
+                    | Tool::Highlighter
+                    | Tool::Ruler
+                    | Tool::Rectangle
+                    | Tool::Ellipse => {
                         state.document.annotations_mut().extend(point);
                     }
                     Tool::Eraser => {
@@ -457,7 +628,11 @@ impl Preview {
                 }
 
                 match state.tool {
-                    Tool::Pen | Tool::Highlighter | Tool::Ruler => {
+                    Tool::Pen
+                    | Tool::Highlighter
+                    | Tool::Ruler
+                    | Tool::Rectangle
+                    | Tool::Ellipse => {
                         state.document.annotations_mut().extend(point);
                         let committed = state.document.annotations_mut().finish();
                         tracing::debug!(
@@ -470,6 +645,7 @@ impl Preview {
                         if let Some(crop) = state.crop_preview.take() {
                             if !crop.is_empty() && state.document.set_crop(crop) {
                                 state.refresh_surface();
+                                resize_for_zoom(&area, state.zoom, state.image_size());
                                 // A crop moves every pixel, so the text boxes
                                 // no longer point at the same content.
                                 if state.text.take().is_some() {
@@ -494,9 +670,7 @@ impl Preview {
                         callback(false);
                     }
                 }
-                if let Some(callback) = on_change.borrow().as_ref() {
-                    callback();
-                }
+                notify_all(&on_change);
             }
         });
         area.add_controller(drag);
@@ -518,9 +692,7 @@ impl Preview {
                     state.borrow_mut().refresh_surface();
                     area.queue_draw();
                     if undone {
-                        if let Some(callback) = on_change.borrow().as_ref() {
-                            callback();
-                        }
+                        notify_all(&on_change);
                     }
                     return glib::Propagation::Stop;
                 }
@@ -529,16 +701,73 @@ impl Preview {
         });
         area.add_controller(keys);
 
+        {
+            let pointer = Rc::clone(&pointer);
+            let motion = gtk4::EventControllerMotion::new();
+            motion.connect_motion(move |_, x, y| pointer.set((x, y)));
+            area.add_controller(motion);
+        }
+        {
+            let state = Rc::clone(&state);
+            let target = area.clone();
+            let scrolled = scrolled.clone();
+            let pointer = Rc::clone(&pointer);
+            let on_zoom = Rc::clone(&on_zoom);
+            let scroll =
+                gtk4::EventControllerScroll::new(gtk4::EventControllerScrollFlags::VERTICAL);
+            scroll.connect_scroll(move |controller, _dx, dy| {
+                if !controller
+                    .current_event_state()
+                    .contains(gdk4::ModifierType::CONTROL_MASK)
+                {
+                    return glib::Propagation::Proceed;
+                }
+
+                let steps = if dy < 0.0 { 1 } else { -1 };
+                let zoom = zoom_by(&target, &scrolled, &state, &pointer, steps);
+                notify_zoom(&on_zoom, zoom);
+                glib::Propagation::Stop
+            });
+            area.add_controller(scroll);
+        }
+        {
+            // Middle-drag pans the scrolling canvas without stealing the
+            // primary button that draws.
+            let pan_start: Rc<Cell<(f64, f64)>> = Rc::new(Cell::new((0.0, 0.0)));
+            let pan = gtk4::GestureDrag::new();
+            pan.set_button(2);
+            pan.connect_drag_begin({
+                let horizontal = scrolled.hadjustment();
+                let vertical = scrolled.vadjustment();
+                let pan_start = Rc::clone(&pan_start);
+                move |_, _, _| pan_start.set((horizontal.value(), vertical.value()))
+            });
+            pan.connect_drag_update({
+                let horizontal = scrolled.hadjustment();
+                let vertical = scrolled.vadjustment();
+                let pan_start = Rc::clone(&pan_start);
+                move |_, dx, dy| {
+                    let (start_x, start_y) = pan_start.get();
+                    horizontal.set_value(start_x - dx);
+                    vertical.set_value(start_y - dy);
+                }
+            });
+            area.add_controller(pan);
+        }
+
         Self {
             area,
+            scrolled,
             state,
+            pointer,
             on_change,
             on_text,
+            on_zoom,
         }
     }
 
-    pub fn widget(&self) -> &gtk4::DrawingArea {
-        &self.area
+    pub fn widget(&self) -> &gtk4::ScrolledWindow {
+        &self.scrolled
     }
 
     pub fn set_tool(&self, tool: Tool) {
@@ -549,18 +778,32 @@ impl Preview {
         self.area.queue_draw();
     }
 
-    pub fn zoom(&self) -> Zoom {
+    pub fn zoom(&self) -> ViewZoom {
         self.state.borrow().zoom
     }
 
+    /// Switch between fit and actual size. A manual zoom goes back to fit.
     pub fn toggle_zoom(&self) {
-        let mut state = self.state.borrow_mut();
-        state.zoom = match state.zoom {
-            Zoom::Fit => Zoom::Percent100,
-            Zoom::Percent100 => Zoom::Fit,
+        let zoom = match self.zoom() {
+            ViewZoom::Fit => ViewZoom::Percent(100),
+            _ => ViewZoom::Fit,
         };
-        drop(state);
+        self.set_zoom(zoom);
+    }
+
+    pub fn set_zoom(&self, zoom: ViewZoom) {
+        {
+            let mut state = self.state.borrow_mut();
+            state.zoom = zoom;
+            resize_for_zoom(&self.area, zoom, state.image_size());
+        }
         self.area.queue_draw();
+        notify_zoom(&self.on_zoom, zoom);
+    }
+
+    /// Called when the zoom changes, including Ctrl+wheel inside the canvas.
+    pub fn connect_zoom(&self, callback: impl Fn(ViewZoom) + 'static) {
+        *self.on_zoom.borrow_mut() = Some(Box::new(callback));
     }
 
     pub fn undo(&self) -> bool {
@@ -587,6 +830,7 @@ impl Preview {
         let had = state.document.crop_rect().is_some();
         state.document.clear_crop();
         state.refresh_surface();
+        resize_for_zoom(&self.area, state.zoom, state.image_size());
         drop(state);
         self.area.queue_draw();
         self.notify();
@@ -609,9 +853,36 @@ impl Preview {
     /// Tell the window that the document changed, so the title and any
     /// dependent control can refresh.
     fn notify(&self) {
-        if let Some(callback) = self.on_change.borrow().as_ref() {
-            callback();
-        }
+        notify_all(&self.on_change);
+    }
+
+    /// Whether there is a stroke to undo.
+    pub fn can_undo(&self) -> bool {
+        self.state.borrow().document.annotations().can_undo()
+    }
+
+    /// Whether there is an undone stroke to bring back.
+    pub fn can_redo(&self) -> bool {
+        self.state.borrow().document.annotations().can_redo()
+    }
+
+    /// Replace the pen style. The next stroke uses it.
+    pub fn set_pen(&self, color: Color, width: u32, pattern: StrokePattern) {
+        let mut state = self.state.borrow_mut();
+        state.pen = (color, width);
+        state.pen_pattern = pattern;
+    }
+
+    /// Replace the highlighter style. The highlighter has no pattern.
+    pub fn set_highlighter(&self, color: Color, width: u32) {
+        self.state.borrow_mut().highlighter = (color, width);
+    }
+
+    /// Replace the shape style.
+    pub fn set_shape(&self, color: Color, width: u32, pattern: StrokePattern) {
+        let mut state = self.state.borrow_mut();
+        state.shape = (color, width);
+        state.shape_pattern = pattern;
     }
 
     pub fn document(&self) -> Document {
@@ -742,9 +1013,16 @@ impl Preview {
         }
     }
 
-    /// Called after any edit, so the window can update its status line.
+    /// Called after any edit, so the window can update its status line and
+    /// the controls that depend on the document.
     pub fn connect_changed(&self, callback: impl Fn() + 'static) {
-        *self.on_change.borrow_mut() = Some(Box::new(callback));
+        self.on_change.borrow_mut().push(Box::new(callback));
+    }
+}
+
+fn notify_all(on_change: &ChangedCallback) {
+    for callback in on_change.borrow().iter() {
+        callback();
     }
 }
 
@@ -799,28 +1077,35 @@ mod tests {
 
     #[test]
     fn fit_scales_down_and_centres() {
-        let geometry = geometry((1000, 500), (500, 500), Zoom::Fit);
+        let geometry = geometry((1000, 500), (500, 500), ViewZoom::Fit);
         assert_eq!(geometry.scale, 0.5);
         assert_eq!(geometry.offset, (0.0, 125.0));
     }
 
     #[test]
     fn fit_never_upscales_small_captures() {
-        let geometry = geometry((100, 100), (800, 600), Zoom::Fit);
+        let geometry = geometry((100, 100), (800, 600), ViewZoom::Fit);
         assert_eq!(geometry.scale, 1.0);
         assert_eq!(geometry.offset, (350.0, 250.0));
     }
 
     #[test]
     fn one_to_one_uses_the_real_pixels() {
-        let geometry = geometry((4000, 3000), (800, 600), Zoom::Percent100);
+        let geometry = geometry((4000, 3000), (4000, 3000), ViewZoom::Percent(100));
         assert_eq!(geometry.scale, 1.0);
-        assert_eq!(geometry.offset, (-1600.0, -1200.0));
+        assert_eq!(geometry.offset, (0.0, 0.0));
+    }
+
+    #[test]
+    fn a_manual_zoom_scales_the_canvas_without_centring() {
+        let geometry = geometry((1000, 500), (2000, 1000), ViewZoom::Percent(200));
+        assert_eq!(geometry.scale, 2.0);
+        assert_eq!(geometry.offset, (0.0, 0.0));
     }
 
     #[test]
     fn a_degenerate_widget_does_not_divide_by_zero() {
-        let geometry = geometry((100, 100), (0, 0), Zoom::Fit);
+        let geometry = geometry((100, 100), (0, 0), ViewZoom::Fit);
         assert_eq!(geometry.scale, 1.0);
         assert_eq!(geometry.offset, (0.0, 0.0));
     }
