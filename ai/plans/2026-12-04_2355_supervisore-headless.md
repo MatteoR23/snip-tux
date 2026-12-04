@@ -189,9 +189,11 @@ il figlio si vede come `snip-tux --no-resident --config ...`.
 
 **Esito.** Con `copy=true`, dopo la chiusura dell'editor `xclip -o -t TARGETS`
 offre ancora `image/png`: l'handoff automatico funziona, nessun codice nuovo.
-Il figlio esce dopo ~2-7 s perché attende che il manager prenda l'immagine; con
-`copy=false` esce in ~0.5 s. Se il manager non risponde, l'uscita può restare
-appesa: rischio annotato.
+Il figlio esce dopo ~2-10 s perché attende che il manager prenda l'immagine
+(osservati 10 s in un ciclo su tre); con `copy=false` esce in ~0.5 s. Se il
+manager non risponde, l'uscita può restare appesa: rischio annotato. Offrire
+solo `image/png` al manager, invece di tutti i formati della texture, è il
+candidato per accorciare l'attesa, ma è fuori da questa fase.
 
 ### S5 — Verifica e chiusura
 
@@ -212,7 +214,7 @@ appesa: rischio annotato.
 - [x] Dopo tre cicli cattura → editor → chiusura il PSS del supervisore resta
       entro +2 MB dal valore iniziale (piatto a 13.4 MB).
 - [x] A editor chiuso non resta nessun processo UI (il figlio esce dopo
-      l'handoff del clipboard, 2-7 s con `copy=true`).
+      l'handoff del clipboard, 2-10 s con `copy=true`).
 - [x] Hotkey e tray lanciano la cattura come prima; un secondo `--resident`
       esce e lascia un solo tray (nome posseduto, seconda istanza exit 0).
 - [x] La copia sopravvive alla chiusura dell'editor con un clipboard manager
@@ -223,7 +225,9 @@ appesa: rischio annotato.
 - [x] Nessuna nuova dipendenza, nessun `unsafe` fuori da `src/capture`,
       nessuna API oltre GTK 4.18 / libadwaita 1.7.
 - [x] Packaging invariato: un solo eseguibile, autostart già corretto.
-- [ ] Prova manuale X11 a 1x fatta; resta la 2x.
+- [ ] Prova manuale X11 a 1x fatta. La simulazione `GDK_SCALE=2` apre e chiude
+      l'editor senza errori, ma la geometria su un display HiDPI reale resta da
+      verificare a mano.
 - [x] La fase non promette Wayland: tray, hotkey e clipboard restano X11; il
       caso GNOME è in G8 del piano `2026-12-01_0031_gnome-support.md`.
 
@@ -238,7 +242,7 @@ appesa: rischio annotato.
 | Cambio di default CLI: `snip-tux` non lascia più il tray | documentato nel README; il tray arriva dall'autostart `--resident` |
 | Due supervisori per una corsa sul nome D-Bus | solo il primary owner prosegue, gli altri escono |
 | Il quit dal tray mentre un editor è aperto confonde | il figlio resta vivo e salva; documentato |
-| La chiusura dell'editor sembra lenta perché attende il clipboard manager | documentato: 2-7 s con copia attiva, ~0.5 s senza |
+| La chiusura dell'editor sembra lenta perché attende il clipboard manager | documentato: 2-10 s con copia attiva, ~0.5 s senza; offrire solo PNG è il candidato per ridurlo |
 | Su GNOME Wayland il tray SNI non è visibile e il clipboard non ha `SAVE_TARGETS` | fuori scope: G8 del piano GNOME decide tray, hotkey e clipboard Wayland |
 
 ## 8. Prossime mosse
