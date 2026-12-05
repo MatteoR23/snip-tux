@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use gtk4::prelude::*;
 
+use super::picker::ColorPicker;
 use crate::config::{Color, Config, EditorConfig, StrokePattern, Tool};
 use crate::ui;
 
@@ -56,8 +57,7 @@ pub struct StylePopover {
 }
 
 impl StylePopover {
-    pub fn new<W: IsA<gtk4::Window>>(
-        parent: &W,
+    pub fn new(
         tool: Tool,
         config: Rc<RefCell<EditorConfig>>,
         on_commit: Rc<dyn Fn(EditorConfig)>,
@@ -73,6 +73,10 @@ impl StylePopover {
 
         // --- header ----------------------------------------------------
         let header = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+        let back = ui::icon_button(ui::icons::Icon::Back, "Back to the style");
+        back.add_css_class("flat");
+        back.add_css_class("snip-style-close");
+        back.set_visible(false);
         let title = gtk4::Label::new(Some(tool_title(tool)));
         title.add_css_class("snip-style-title");
         title.set_halign(gtk4::Align::Start);
@@ -80,6 +84,7 @@ impl StylePopover {
         let close = ui::icon_button(ui::icons::Icon::Close, "Close");
         close.add_css_class("flat");
         close.add_css_class("snip-style-close");
+        header.append(&back);
         header.append(&title);
         header.append(&close);
 
@@ -97,12 +102,8 @@ impl StylePopover {
             swatches.push((*color, button));
         }
 
-        let custom_color = Rc::new(RefCell::new(Color::rgb(0x1a, 0x1a, 0x1a)));
-        let custom = swatch_button(*custom_color.borrow());
-        custom.set_tooltip_text(Some("Custom colour"));
-        custom.set_child(Some(&paint_swatch(*custom_color.borrow(), true)));
-        grid.attach(&custom, 0, 2, 4, 1);
-        custom.set_halign(gtk4::Align::Start);
+        let custom_color = Rc::new(Cell::new(Color::rgb(0x1a, 0x1a, 0x1a)));
+        let (custom_row, custom_chip) = custom_colour_row(Rc::clone(&custom_color));
 
         // --- width -----------------------------------------------------
         let width =
@@ -145,12 +146,39 @@ impl StylePopover {
             pattern_buttons.push((pattern, button));
         }
 
-        content.append(&header);
-        content.append(&grid);
-        content.append(&width);
+        // --- page 1: swatches, width and pattern ------------------------
+        let style_page = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
+        style_page.append(&grid);
+        style_page.append(&custom_row);
+        style_page.append(&width);
         if has_pattern(tool) {
-            content.append(&pattern_row);
+            style_page.append(&pattern_row);
         }
+
+        // --- page 2: the picker -----------------------------------------
+        let on_picker_change: Rc<dyn Fn(Color)> = {
+            let config = Rc::clone(&config);
+            let on_commit = Rc::clone(&on_commit);
+            Rc::new(move |color| {
+                let snapshot = {
+                    let mut config = config.borrow_mut();
+                    set_color(&mut config, tool, color);
+                    config.clone()
+                };
+                on_commit(snapshot);
+            })
+        };
+        let (picker_page, picker) =
+            ColorPicker::new(color_of(&config.borrow(), tool), on_picker_change);
+
+        let stack = gtk4::Stack::new();
+        stack.add_named(&style_page, Some("style"));
+        stack.add_named(&picker_page, Some("custom"));
+        // Follow the visible page instead of keeping the tallest one.
+        stack.set_vhomogeneous(false);
+
+        content.append(&header);
+        content.append(&stack);
         popover.set_child(Some(&content));
 
         // --- state shared by the callbacks -----------------------------
@@ -160,10 +188,12 @@ impl StylePopover {
             let config = Rc::clone(&config);
             let syncing = Rc::clone(&syncing);
             let swatches = swatches.clone();
-            let custom = custom.clone();
+            let custom_row = custom_row.clone();
+            let custom_chip = custom_chip.clone();
             let custom_color = Rc::clone(&custom_color);
             let width = width.clone();
             let pattern_buttons = pattern_buttons.clone();
+            let picker = picker;
 
             Rc::new(move || {
                 let config = config.borrow();
@@ -188,12 +218,14 @@ impl StylePopover {
 
                 let in_palette = PALETTE.iter().any(|(_, value)| *value == color);
                 if in_palette {
-                    custom.remove_css_class("snip-swatch-selected");
+                    custom_row.remove_css_class("snip-swatch-selected");
                 } else {
-                    *custom_color.borrow_mut() = color;
-                    custom.set_child(Some(&paint_swatch(color, true)));
-                    custom.add_css_class("snip-swatch-selected");
+                    custom_color.set(color);
+                    custom_row.add_css_class("snip-swatch-selected");
                 }
+                // The chip reads the shared cell, so a repaint is enough.
+                custom_chip.queue_draw();
+                picker.set_color(color);
             })
         };
 
@@ -220,62 +252,47 @@ impl StylePopover {
             });
         }
 
-        custom.connect_clicked({
-            let config = Rc::clone(&config);
-            let on_commit = Rc::clone(&on_commit);
+        // Weak references: the popover owns the stack, the title and the
+        // button, so a strong capture would keep the whole subtree alive.
+        custom_row.connect_clicked({
+            let stack = stack.downgrade();
+            let title = title.downgrade();
+            let back = back.downgrade();
             let refresh = Rc::downgrade(&refresh);
-            let custom_color = Rc::clone(&custom_color);
-            // The menu button that owns this popover lives inside `parent`, so
-            // a strong reference here would keep the toplevel in a cycle and
-            // the whole editor alive after close.
-            let parent = parent.clone().upcast::<gtk4::Window>().downgrade();
-
             move |_| {
-                let initial = color_of(&config.borrow(), tool);
-                let dialog = gtk4::ColorDialog::builder()
-                    .with_alpha(false)
-                    .modal(true)
-                    .title("Stroke colour")
-                    .build();
-                let initial = gtk4::gdk::RGBA::new(
-                    f32::from(initial.r) / 255.0,
-                    f32::from(initial.g) / 255.0,
-                    f32::from(initial.b) / 255.0,
-                    1.0,
-                );
+                if let Some(stack) = stack.upgrade() {
+                    stack.set_visible_child_name("custom");
+                }
+                if let Some(title) = title.upgrade() {
+                    title.set_text("Custom colour");
+                }
+                if let Some(back) = back.upgrade() {
+                    back.set_visible(true);
+                }
+                if let Some(refresh) = refresh.upgrade() {
+                    refresh();
+                }
+            }
+        });
 
-                let config = Rc::clone(&config);
-                let on_commit = Rc::clone(&on_commit);
-                let refresh = refresh.clone();
-                let custom_color = Rc::clone(&custom_color);
-
-                let parent = parent.upgrade();
-                dialog.choose_rgba(
-                    parent.as_ref(),
-                    Some(&initial),
-                    None::<&gio::Cancellable>,
-                    move |result| {
-                        let Ok(rgba) = result else {
-                            return;
-                        };
-                        let color = Color::rgb(
-                            (rgba.red() * 255.0).round() as u8,
-                            (rgba.green() * 255.0).round() as u8,
-                            (rgba.blue() * 255.0).round() as u8,
-                        );
-                        *custom_color.borrow_mut() = color;
-
-                        let snapshot = {
-                            let mut config = config.borrow_mut();
-                            set_color(&mut config, tool, color);
-                            config.clone()
-                        };
-                        on_commit(snapshot);
-                        if let Some(refresh) = refresh.upgrade() {
-                            refresh();
-                        }
-                    },
-                );
+        back.connect_clicked({
+            let stack = stack.downgrade();
+            let title = title.downgrade();
+            let back = back.downgrade();
+            let refresh = Rc::downgrade(&refresh);
+            move |_| {
+                if let Some(stack) = stack.upgrade() {
+                    stack.set_visible_child_name("style");
+                }
+                if let Some(title) = title.upgrade() {
+                    title.set_text(tool_title(tool));
+                }
+                if let Some(back) = back.upgrade() {
+                    back.set_visible(false);
+                }
+                if let Some(refresh) = refresh.upgrade() {
+                    refresh();
+                }
             }
         });
 
@@ -330,6 +347,25 @@ impl StylePopover {
 
         // Values can change elsewhere (the ruler edits the pen style), so the
         // popover reloads them every time it is shown.
+        // A fresh opening always shows the style controls: the picker page is
+        // a detour, not a mode.
+        popover.connect_unmap({
+            let stack = stack.downgrade();
+            let title = title.downgrade();
+            let back = back.downgrade();
+            move |_| {
+                if let Some(stack) = stack.upgrade() {
+                    stack.set_visible_child_name("style");
+                }
+                if let Some(title) = title.upgrade() {
+                    title.set_text(tool_title(tool));
+                }
+                if let Some(back) = back.upgrade() {
+                    back.set_visible(false);
+                }
+            }
+        });
+
         popover.connect_map({
             let refresh = Rc::clone(&refresh);
             move |_| refresh()
@@ -466,54 +502,69 @@ fn swatch_button(color: Color) -> gtk4::Button {
     let button = gtk4::Button::new();
     button.add_css_class("flat");
     button.add_css_class("snip-swatch");
-    button.set_child(Some(&paint_swatch(color, false)));
+    button.set_child(Some(&swatch_area(color)));
     button
 }
 
-/// A rounded colour chip; `plus` marks the custom-colour entry.
-fn paint_swatch(color: Color, plus: bool) -> gtk4::DrawingArea {
+/// The row that opens the custom colour page: chip, label and chevron.
+fn custom_colour_row(color: Rc<Cell<Color>>) -> (gtk4::Button, gtk4::DrawingArea) {
+    let row = gtk4::Button::new();
+    row.add_css_class("flat");
+    row.add_css_class("snip-colour-row");
+    row.set_halign(gtk4::Align::Fill);
+    row.set_tooltip_text(Some("Custom colour"));
+
+    let content = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    content.set_valign(gtk4::Align::Center);
+
+    let chip = gtk4::DrawingArea::new();
+    chip.set_content_width(18);
+    chip.set_content_height(18);
+    chip.set_valign(gtk4::Align::Center);
+    {
+        let color = Rc::clone(&color);
+        chip.set_draw_func(move |_, cr, width, height| {
+            paint_chip(cr, width, height, color.get());
+        });
+    }
+
+    let label = gtk4::Label::new(Some("Custom colour…"));
+    label.set_halign(gtk4::Align::Start);
+    label.set_hexpand(true);
+
+    let chevron = ui::icons::widget(ui::icons::Icon::ChevronRight);
+    chevron.set_valign(gtk4::Align::Center);
+
+    content.append(&chip);
+    content.append(&label);
+    content.append(&chevron);
+    row.set_child(Some(&content));
+    (row, chip)
+}
+
+/// A rounded colour chip; the palette and the picker preview share it.
+pub(super) fn paint_chip(cr: &gtk4::cairo::Context, width: i32, height: i32, color: Color) {
+    let (red, green, blue) = color.components();
+    cr.set_source_rgb(red, green, blue);
+    ui::rounded_rectangle(
+        cr,
+        1.0,
+        1.0,
+        f64::from(width) - 2.0,
+        f64::from(height) - 2.0,
+        5.0,
+    );
+    let _ = cr.fill_preserve();
+    cr.set_source_rgba(0.0, 0.0, 0.0, 0.30);
+    cr.set_line_width(1.0);
+    let _ = cr.stroke();
+}
+
+fn swatch_area(color: Color) -> gtk4::DrawingArea {
     let area = gtk4::DrawingArea::new();
     area.set_content_width(SWATCH);
     area.set_content_height(SWATCH);
-
-    area.set_draw_func(move |_, cr, width, height| {
-        let (red, green, blue) = color.components();
-        cr.set_source_rgb(red, green, blue);
-        ui::rounded_rectangle(
-            cr,
-            1.0,
-            1.0,
-            f64::from(width) - 2.0,
-            f64::from(height) - 2.0,
-            5.0,
-        );
-        let _ = cr.fill_preserve();
-        cr.set_source_rgba(0.0, 0.0, 0.0, 0.30);
-        cr.set_line_width(1.0);
-        let _ = cr.stroke();
-
-        if plus {
-            let center = f64::from(width) / 2.0;
-            let arm = 4.0;
-            cr.set_line_width(1.8);
-            cr.set_line_cap(gtk4::cairo::LineCap::Round);
-            cr.set_source_rgba(0.0, 0.0, 0.0, 0.35);
-            cr.move_to(center - arm, center);
-            cr.line_to(center + arm, center);
-            cr.move_to(center, center - arm);
-            cr.line_to(center, center + arm);
-            let _ = cr.stroke();
-
-            cr.set_source_rgba(1.0, 1.0, 1.0, 0.95);
-            cr.set_line_width(1.2);
-            cr.move_to(center - arm, center);
-            cr.line_to(center + arm, center);
-            cr.move_to(center, center - arm);
-            cr.line_to(center, center + arm);
-            let _ = cr.stroke();
-        }
-    });
-
+    area.set_draw_func(move |_, cr, width, height| paint_chip(cr, width, height, color));
     area
 }
 

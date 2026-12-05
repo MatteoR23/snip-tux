@@ -221,6 +221,12 @@ const STYLES: &str = r#"
     min-height: 22px;
 }
 
+.snip-colour-row {
+    min-height: 28px;
+    padding: 0 6px;
+    border-radius: 6px;
+}
+
 .snip-tools button.snip-tool-styled {
     padding-right: 24px;
 }

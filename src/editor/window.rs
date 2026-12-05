@@ -56,8 +56,8 @@ pub fn open(
 
     ui::apply_window_icon(&window);
 
-    // Every style popover needs the window as the parent of the colour dialog,
-    // so the shared commit closure is built here, before the strip.
+    // The shared commit closure is built here, before the strip, so every
+    // style popover reports changes through the same path.
     let chevrons: Rc<RefCell<Vec<gtk4::DrawingArea>>> = Rc::new(RefCell::new(Vec::new()));
     let on_commit: Rc<dyn Fn(EditorConfig)> = {
         let preview = preview.clone();
@@ -142,8 +142,7 @@ pub fn open(
             let overlay = gtk4::Overlay::new();
             overlay.set_child(Some(&button));
 
-            let popover =
-                StylePopover::new(&window, *tool, Rc::clone(&style), Rc::clone(&on_commit));
+            let popover = StylePopover::new(*tool, Rc::clone(&style), Rc::clone(&on_commit));
             let chevron = style::chevron(Rc::clone(&style), *tool);
             let menu = gtk4::MenuButton::new();
             menu.set_child(Some(&chevron));

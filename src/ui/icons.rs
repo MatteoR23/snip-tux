@@ -36,6 +36,8 @@ pub enum Icon {
     Save,
     Close,
     Menu,
+    Back,
+    ChevronRight,
 }
 
 /// Paint `icon` centred in a `size` square at `(x, y)`.
@@ -230,6 +232,16 @@ pub fn paint(icon: Icon, cr: &Context, x: f64, y: f64, size: f64, rgba: (f64, f6
                 cr.move_to(3.4, y);
                 cr.line_to(12.6, y);
             }
+        }
+        Icon::Back => {
+            cr.move_to(10.2, 4.0);
+            cr.line_to(6.0, 8.0);
+            cr.line_to(10.2, 12.0);
+        }
+        Icon::ChevronRight => {
+            cr.move_to(6.0, 4.0);
+            cr.line_to(10.2, 8.0);
+            cr.line_to(6.0, 12.0);
         }
     }
 

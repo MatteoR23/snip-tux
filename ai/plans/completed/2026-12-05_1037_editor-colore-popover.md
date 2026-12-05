@@ -2,20 +2,20 @@
 
 ## Stato avanzamento
 
-- Stato: pronto
-- Avanzamento: 0/5 passi (0%)
-- Ultimo aggiornamento: 2026-12-05 10:37
+- Stato: completato
+- Avanzamento: 5/5 passi (100%)
+- Ultimo aggiornamento: 2026-12-05 10:52
 - In corso: —
 - Bloccato da: —
-- Prossima azione: P1 — motore colore con HSV e test
+- Prossima azione: —
 
 | Passo | Stato |
 |---|---|
-| P1 — Motore colore: HSV, hex e test | da fare |
-| P2 — Widget picker: piano, tinta, anteprima, hex | da fare |
-| P3 — Due pagine nel popover e voce "Custom colour…" | da fare |
-| P4 — Rimozione del dialogo di sistema | da fare |
-| P5 — Verifica, PSS, documentazione e chiusura | da fare |
+| P1 — Motore colore: HSV, hex e test | fatto |
+| P2 — Widget picker: piano, tinta, anteprima, hex | fatto |
+| P3 — Due pagine nel popover e voce "Custom colour…" | fatto |
+| P4 — Rimozione del dialogo di sistema | fatto |
+| P5 — Verifica, PSS, documentazione e chiusura | fatto |
 
 - Data: 2026-12-05
 - Timebox: una sessione
@@ -179,16 +179,16 @@ In `src/editor/style.rs`:
 
 ## 5. Criteri di accettazione
 
-- [ ] Un solo selettore colore, dentro il popover; nessuna finestra di sistema.
-- [ ] Pagina picker con piano T/S, barra tinta, anteprima ed esadecimale, come da
+- [x] Un solo selettore colore, dentro il popover; nessuna finestra di sistema.
+- [x] Pagina picker con piano T/S, barra tinta, anteprima ed esadecimale, come da
       design.
-- [ ] Applicazione dal vivo e persistenza in `config.toml`; riapertura con i
+- [x] Applicazione dal vivo e persistenza in `config.toml`; riapertura con i
       valori correnti.
-- [ ] Voce "Custom colour…", freccia indietro, `x`, Esc e click fuori funzionano.
-- [ ] Nessuna API deprecata, nessuna dipendenza nuova, floor GTK 4.18 rispettato.
-- [ ] Test headless verdi (HSV e hex) e clippy senza warning.
-- [ ] Prova manuale X11 1x/2x registrata nel piano.
-- [ ] PSS stabile entro 0,5 MB e nessun ciclo di riferimento.
+- [x] Voce "Custom colour…", freccia indietro, `x`, Esc e click fuori funzionano.
+- [x] Nessuna API deprecata, nessuna dipendenza nuova, floor GTK 4.18 rispettato.
+- [x] Test headless verdi (HSV e hex) e clippy senza warning.
+- [x] Prova manuale X11 1x/2x registrata nel piano.
+- [x] PSS stabile entro 0,5 MB e nessun ciclo di riferimento.
 
 ## 6. Rischi e fallback
 
@@ -202,7 +202,42 @@ In `src/editor/style.rs`:
 | Regressione di memoria | PSS in P5; nessun buffer immagine, callback deboli |
 | Conversioni colore duplicate altrove | nessun helper esistente: le conversioni vivono solo in `picker.rs` e sono testate |
 
-## 7. Riferimenti
+## 7. Esito
+
+**Codice.** `src/editor/picker.rs` nuovo (HSV, hex, widget); `style.rs` a due
+pagine; `StylePopover::new` non prende più la finestra parent; due icone
+(`Back`, `ChevronRight`); una regola CSS (`.snip-colour-row`). `ColorDialog` e il
+vecchio gestore sono spariti.
+
+**Test.** `./docker/run.sh test`: 185 test verdi, clippy senza warning, fmt ok.
+
+**GTK 4.18, X11 (container `docker/gnome`, Mutter, tema chiaro, 1600×1000).**
+
+- Pagina 1 con la voce "Custom colour…" e il chip; pagina 2 con anteprima, hex,
+  piano e barra tinta; il popover prende l'altezza della pagina visibile.
+- Click sul piano → `#B1353A` applicato e scritto in `config.toml`; trascinamento
+  della tinta → `#35ADB1`; hex `#3366FF` con Invio → applicato; hex non valido
+  (`zzz`) → bordo rosso e colore invariato.
+- Freccia indietro → pagina 1 con chip e pallino della matita aggiornati; `x` ed
+  Esc chiudono; riaprendo il popover si torna sempre alla pagina 1 e il picker
+  mostra il colore corrente.
+- `GDK_SCALE=2`: piano, tinta e marker nitidi, layout proporzionato.
+
+**GTK 4.24, X11 (host).** Apertura dal chevron, pagina 1 e pagina 2, click sul
+piano applicato, freccia indietro, chiusura e riapertura sulla pagina 1. Le altre
+interazioni sono state ripetute nel container per non usare il puntatore
+dell'autore durante le prove.
+
+**PSS.** 191 453 kB → 191 456 kB dopo dieci cicli apertura → click sul piano →
+chiusura (Δ +3 kB), nessuna crescita per ciclo.
+
+**Documentazione.** Nessuna modifica: README e `docs/` non citano il selettore.
+
+**Scostamenti.** La voce custom usa una classe CSS nuova, `.snip-colour-row`; la
+pagina picker è ~30 px più bassa della pagina stile e il popover si adatta; la
+finestra non serve più a `StylePopover::new`, che non prende più il parent.
+
+## 8. Riferimenti
 
 - `src/editor/style.rs` (popover e campioni), `src/editor/view.rs` e
   `src/overlay/canvas.rs` (pattern dei gesti), `src/config.rs` (`Color`);
