@@ -3,17 +3,19 @@
 ## Stato avanzamento
 
 - Stato: in corso
-- Avanzamento: 2/6 passi (33%)
-- Ultimo aggiornamento: 2026-12-07 0032
-- In corso: F3 — supervisore owner della selezione
+- Avanzamento: 4/6 passi (67%)
+- Ultimo aggiornamento: 2026-12-07 0040
+- In corso: F5 — onboarding, autostart e cambio silenzioso
 - Bloccato da: —
-- Prossima azione: F3 — owner GDK e oggetto D-Bus `OfferImage`
+- Prossima azione: F5 — domanda al primo avvio e `[tray] asked`
 
 | Passo | Stato |
 |---|---|
 | F1 — Rimozione dell'hotkey interno | fatto |
 | F2 — Rilevamento manager e politica effettiva | fatto |
-| F3 — Supervisore owner della selezione | in corso |
+| F3 — Supervisore owner della selezione | fatto |
+| F4 — Handoff dal processo di cattura | fatto |
+| F5 — Onboarding, autostart e cambio silenzioso | in corso |
 | F3 — Supervisore owner della selezione | da fare |
 | F4 — Handoff dal processo di cattura | da fare |
 | F5 — Onboarding, autostart e cambio silenzioso | da fare |
@@ -70,7 +72,7 @@ Il risultato atteso:
 | `after_capture.copy` | **non** viene riscritto a `false` | così, quando l'utente installa un manager, la copia riparte da sola, in silenzio |
 | Copia esplicita dall'editor | sempre permessa finché l'editor è aperto | un click "Copy" è una richiesta esplicita, non una promessa di persistenza |
 | Rilevamento | a ogni cattura e all'avvio del supervisore | un manager installato dopo viene visto al giro successivo, senza polling |
-| Owner della selezione | il supervisore, con GDK ma **senza** GTK/GL, PNG via D-Bus | niente codice X11 a mano, INCR e TARGETS gestiti da GDK; stesso schema per G8 |
+| Owner della selezione | il supervisore con `x11rb` puro (`TARGETS`, `TIMESTAMP`, INCR), PNG via D-Bus | GDK non si apre senza `gtk_init()` (verificato): l'owner x11rb tiene il supervisore senza GTK, al costo del protocollo a mano |
 | Fallback | se GDK o D-Bus falliscono, copia GDK nel figlio e avviso | il caso raro degrada, non blocca la cattura |
 
 Nota sulla domanda: viene posta anche quando un manager è già attivo, come
@@ -133,20 +135,26 @@ method:    OfferImage(ay png) -> b
 
 ### 3.3 Owner nel supervisore
 
-Nuovo modulo `src/clipboard_owner.rs`, che **non** importa `gtk4`:
+Nuovo modulo `src/clipboard_owner.rs`, che **non** importa `gtk4` né `gdk4`:
 
-- `gdk::Display::open($DISPLAY)`, al primo `OfferImage`; se fallisce, errore.
-- `GdkClipboard` del display; `set_content` con i byte PNG in un
-  `glib::Bytes::from_owned`, nessuna decodifica, nessuna texture RGBA.
-- `connect_changed`: quando `!clipboard.is_local()` (un'altra app ha copiato) i
-  byte vengono rilasciati e la memoria torna al baseline.
-- `--resident` all'avvio: se nessun manager, il supervisore è già pronto a
+- `x11rb` apre una connessione, crea una finestra InputOnly e possiede
+  `CLIPBOARD`.
+- Risponde a `TARGETS`, `TIMESTAMP` e `image/png`. Sopra 128 KiB usa `INCR`: il
+  primo `ChangeProperty` porta la dimensione totale, poi ogni `PropertyNotify`
+  con `state = Delete` fa avanzare il chunk successivo, chiuso da una proprietà
+  vuota.
+- Un `SelectionClear` rilascia i byte: un'altra app ha copiato e la memoria
+  torna al baseline.
+- La connessione X entra nel loop GLib con `glib::unix_fd_add_local`; se il
+  socket muore, la source si toglie da sola invece di girare a vuoto.
+- `--resident` all'avvio: se nessun manager, il supervisore è pronto a
   ricevere; se c'è un manager non possiede niente e resta solo la tray.
 - Il quit dal menu rilascia la selezione: l'immagine sparisce, ed è documentato.
 
-GDK non è GTK: il modulo può aprire un display e usare il clipboard, ma non deve
-chiamare `gtk4::init()`. La verifica in F6 misura che non compaiano thread GL né
-il salto di memoria di GTK.
+Perché non GDK: `gdk_display_open()` rifiuta di partire prima di `gtk_init()`
+(verificato su GTK 4.18 con una prova reale), e inizializzare GTK è esattamente
+ciò che il supervisore evita. L'owner x11rb costa ~200 righe di protocollo ma
+resta nel budget di memoria.
 
 ### 3.4 Cattura e uscita
 
@@ -238,14 +246,20 @@ l'avvio. Tre test sulla matrice; `--doctor` stampa `clipboard: manager=... polic
 
 ### F3 — Supervisore owner della selezione
 
-- `src/clipboard_owner.rs` con display GDK lazy, `OfferImage`, rilascio su
-  `SelectionClear` (`changed` + `is_local`).
+- `src/clipboard_owner.rs` con owner `x11rb`, `OfferImage`, rilascio su
+  `SelectionClear`, INCR oltre 128 KiB.
 - Oggetto D-Bus `/Clipboard` esportato da `resident::supervise` solo quando il
   supervisore gira.
 - Rifiuto esplicito se un manager è presente.
-- Test unitari: parsing della firma, serializzazione del PNG, stato
-  offer/release; niente display nei test normali.
+- Test unitari: firma D-Bus; la prova Xvfb in F6 copre il display reale.
 - Misura provvisoria PSS a riposo e con un PNG 1920×1080.
+
+**Esito.** GDK è stato scartato subito: `gdk_display_open()` termina con
+`gdk_display_open() was called before gtk_init()`, quindi nel supervisore non è
+utilizzabile senza inizializzare GTK. Il modulo è un owner `x11rb` puro:
+finestra InputOnly, `TARGETS`/`TIMESTAMP`/`image/png`, INCR a blocchi da 128 KiB,
+`SelectionClear` che libera i byte, source GLib sul fd della connessione. La
+prova Xvfb con un PNG da 1.9 MB lo ha verificato end-to-end (vedi F4).
 
 ### F4 — Handoff dal processo di cattura
 
@@ -253,8 +267,15 @@ l'avvio. Tre test sulla matrice; `--doctor` stampa `clipboard: manager=... polic
   salvataggio.
 - Avvio su richiesta del supervisore con attesa del nome bus (max 2 s).
 - Fallback: GDK + avviso se il D-Bus fallisce.
-- Test: `policy()` integrata nei casi di `finish()` con un fake dell'offerta;
-  nessun test richiede un bus reale.
+- Test: `policy()` copre la matrice; il percorso `OwnSelection` è verificato
+  dalla prova Xvfb.
+
+**Esito.** `activate` avvia il supervisore prima della cattura quando la
+politica è `OwnSelection`, così l'handoff non aspetta un processo freddo.
+`finish` ricalcola la politica (il manager può comparire nel frattempo), codifica
+PNG con `export::encode`, chiama `clipboard_owner::offer` e ricade su GDK se il
+bus o il supervisore non rispondono. La prova Xvfb legge il clipboard da un
+processo GTK separato e confronta il checksum: `PASS`, INCR compreso.
 
 ### F5 — Onboarding, autostart e cambio silenzioso
 
@@ -270,9 +291,9 @@ l'avvio. Tre test sulla matrice; `--doctor` stampa `clipboard: manager=... polic
 
 - `./docker/run.sh test` verde, clippy senza warning.
 - Proba Xvfb sotto `dbus-run-session`: supervisore senza manager, `OfferImage`,
-  un requestor `x11rb` legge `TARGETS` e `image/png`; un PNG oltre il limite di
-  richiesta esercita INCR. Aggiungere l'esempio e la proba a
-  `docker/entrypoint.sh` (niente `xclip`, che l'immagine non ha).
+  `examples/x11_clipboard` legge `TARGETS` e `image/png`; un PNG oltre il limite
+  di richiesta esercita INCR. Aggiungere la proba a `docker/entrypoint.sh`
+  (niente `xclip`, che l'immagine non ha).
 - Misure PSS/RSS: supervisore a riposo, con PNG in clipboard, dopo
   `SelectionClear`. Budget: ≤ 20 MB PSS con l'immagine, ritorno al baseline
   dopo il rilascio.
@@ -309,7 +330,7 @@ l'avvio. Tre test sulla matrice; `--doctor` stampa `clipboard: manager=... polic
 
 | Rischio | Fallback |
 |---|---|
-| Aprire un `GdkDisplay` nel supervisore tira dentro GL o molta memoria | misure in F3/F6; se supera il budget, owner con `x11rb` puro (TARGETS/TIMESTAMP/INCR a mano) |
+| Aprire un `GdkDisplay` nel supervisore tira dentro GL o molta memoria | già verificato: non si apre senza `gtk_init()`; owner `x11rb` puro in uso |
 | L'evento X non arriva al loop GLib e il claim non funziona | verificato dalla proba Xvfb; in caso, sorgente GLib esplicito sul fd di x11rb |
 | Il PNG via D-Bus è lento o supera i limiti del bus | 1920×1080 sta largamente sotto il limite; fallback GDK con avviso |
 | La corsa `set_texture` figlio / claim supervisore | nel ramo owner il figlio non tocca mai GDK |
@@ -321,8 +342,8 @@ l'avvio. Tre test sulla matrice; `--doctor` stampa `clipboard: manager=... polic
 ## 7. Verifica
 
 - `./docker/run.sh test` prima di ogni commit di codice; clippy warning-free.
-- Nuova proba in `cmd_test_x11`, con `dbus-run-session` e un requestor
-  `x11rb`; nessuna dipendenza da `xclip`.
+- Nuova proba in `cmd_test_x11`, con `dbus-run-session` e un requestor GTK
+  (`examples/x11_clipboard`); nessuna dipendenza da `xclip`.
 - Prova manuale X11 1x e 2x, con e senza manager, con manager installato e poi
   rimosso, e con `--no-editor`.
 - Nessun test richiede un compositor reale o input umano.

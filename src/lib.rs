@@ -8,6 +8,7 @@ pub mod app;
 pub mod autostart;
 pub mod capture;
 pub mod clipboard;
+pub mod clipboard_owner;
 pub mod config;
 pub mod display;
 pub mod editor;

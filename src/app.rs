@@ -22,7 +22,8 @@ use libadwaita::prelude::*;
 
 use crate::capture::{self, PixelSource, compose_selection};
 use crate::clipboard;
-use crate::config::{CaptureMode, Config, EditorConfig, FullscreenScope};
+use crate::clipboard_owner;
+use crate::config::{CaptureMode, Config, EditorConfig, FullscreenScope, SaveFormat};
 use crate::display::virtual_bounds;
 use crate::editor::style::StyleSaver;
 use crate::editor::{Document, export, window as editor_window};
@@ -105,6 +106,14 @@ fn activate(application: &adw::Application, runtime: Rc<Runtime>) {
 
     let mode = runtime.startup.mode.unwrap_or(config.capture.mode);
     tracing::debug!(?mode, "activate: starting capture");
+
+    // Warm the clipboard keeper before the user selects a region, so the copy
+    // at the end of the capture does not have to wait for a cold process.
+    let policy = clipboard::policy(clipboard::manager_available(), config.tray.enabled);
+    if policy == clipboard::Policy::OwnSelection && config.after_capture.copy {
+        clipboard_owner::ensure_running(&runtime.startup.config_path);
+    }
+
     begin_capture(application, mode, Rc::clone(&runtime), config);
 }
 
@@ -265,9 +274,14 @@ fn finish(
     style: Rc<RefCell<EditorConfig>>,
     saver: Rc<StyleSaver>,
 ) {
+    // A manager can appear (or disappear) between the start of the capture and
+    // this point, so the policy is recomputed here.
+    let policy = clipboard::policy(clipboard::manager_available(), config.tray.enabled);
+    let copy = config.after_capture.copy && policy != clipboard::Policy::SaveOnly;
+
     // Render once: the save borrows the image, the clipboard takes ownership
     // of the same buffer, and the editor keeps the document.
-    let mut rendered = if config.after_capture.copy || config.after_capture.auto_save {
+    let mut rendered = if copy || config.after_capture.auto_save {
         Some(document.render())
     } else {
         None
@@ -282,11 +296,9 @@ fn finish(
         }
     }
 
-    if config.after_capture.copy {
+    if copy {
         if let Some(image) = rendered.take() {
-            if let Err(error) = clipboard::copy_image(image) {
-                tracing::warn!("could not copy to the clipboard: {error:#}");
-            }
+            copy_with_policy(image, policy, config, startup);
         }
     }
 
@@ -298,6 +310,44 @@ fn finish(
     // No editor: the capture is done. The supervisor starts a fresh process
     // for the next shortcut, so this one exits.
     application.quit();
+}
+
+/// Copy according to the effective policy, with GDK as the safety net.
+fn copy_with_policy(
+    image: RgbaImage,
+    policy: clipboard::Policy,
+    config: &Config,
+    startup: &Startup,
+) {
+    match policy {
+        clipboard::Policy::ViaManager => {
+            if let Err(error) = clipboard::copy_image(image) {
+                tracing::warn!("could not copy to the clipboard: {error:#}");
+            }
+        }
+        clipboard::Policy::OwnSelection => {
+            let png = match export::encode(&image, SaveFormat::Png, config.save.jpeg_quality) {
+                Ok(png) => png,
+                Err(error) => {
+                    tracing::warn!("could not encode the clipboard image: {error:#}");
+                    if let Err(error) = clipboard::copy_image(image) {
+                        tracing::warn!("could not copy to the clipboard: {error:#}");
+                    }
+                    return;
+                }
+            };
+            match clipboard_owner::offer(png, &startup.config_path) {
+                Ok(()) => {}
+                Err(error) => {
+                    tracing::warn!("could not reach the clipboard supervisor: {error:#}");
+                    if let Err(error) = clipboard::copy_image(image) {
+                        tracing::warn!("could not copy to the clipboard: {error:#}");
+                    }
+                }
+            }
+        }
+        clipboard::Policy::SaveOnly => {}
+    }
 }
 
 fn save_image(image: &RgbaImage, config: &Config) -> Result<PathBuf> {

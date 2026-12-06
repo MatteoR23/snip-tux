@@ -18,12 +18,13 @@ use anyhow::{Context, Result};
 use glib::ExitCode;
 use glib::variant::ToVariant;
 
+use crate::clipboard_owner;
 use crate::config::{CaptureMode, Config};
 use crate::tray;
 
 /// Well-known name that keeps a single supervisor. The capture UI uses the
 /// application id instead, so the two do not collide.
-const SUPERVISOR_NAME: &str = "io.github.MatteoR23.SnipTux.Resident";
+pub const BUS_NAME: &str = "io.github.MatteoR23.SnipTux.Resident";
 
 /// The capture options forwarded to every child process.
 #[derive(Clone)]
@@ -56,11 +57,26 @@ fn supervise(options: Options) -> Result<()> {
         return Ok(());
     }
 
-    let _bus = match claim_single_instance()? {
+    let bus = match claim_single_instance()? {
         Claim::Owner(bus) => bus,
         // Another supervisor owns the name and already has the tray and the
-        // grab. Exiting quietly is the correct second-launch behaviour.
+        // clipboard owner. Exiting quietly is the correct second-launch
+        // behaviour.
         Claim::Taken => return Ok(()),
+    };
+
+    // The clipboard owner needs the session bus for `OfferImage`. Without a bus
+    // the tray cannot work either, but the supervisor keeps running so the
+    // failure is reported once, where it happens.
+    let _clipboard = match &bus {
+        Some(connection) => match clipboard_owner::install(connection) {
+            Ok(service) => Some(service),
+            Err(error) => {
+                eprintln!("warning: the clipboard owner is unavailable: {error:#}");
+                None
+            }
+        },
+        None => None,
     };
 
     let main_loop = glib::MainLoop::new(None, false);
@@ -175,8 +191,7 @@ fn claim_single_instance() -> Result<Claim> {
 
     // DBUS_NAME_FLAG_DO_NOT_QUEUE: a second supervisor fails immediately
     // instead of waiting for the first one to exit.
-    let parameters =
-        glib::Variant::tuple_from_iter([SUPERVISOR_NAME.to_variant(), 4u32.to_variant()]);
+    let parameters = glib::Variant::tuple_from_iter([BUS_NAME.to_variant(), 4u32.to_variant()]);
     let reply = connection
         .call_sync(
             Some("org.freedesktop.DBus"),
