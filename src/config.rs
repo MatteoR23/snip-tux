@@ -300,16 +300,14 @@ impl Default for EditorConfig {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TrayConfig {
+    /// Keep a supervisor (and its tray icon) in the background. When no
+    /// clipboard manager is running, that process owns the selection.
     pub enabled: bool,
-}
-
-impl Default for TrayConfig {
-    fn default() -> Self {
-        Self { enabled: true }
-    }
+    /// Whether the first-launch question about the tray has been answered.
+    pub asked: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -551,6 +549,7 @@ impl Config {
         );
 
         set_boolean(document, &["tray", "enabled"], self.tray.enabled);
+        set_boolean(document, &["tray", "asked"], self.tray.asked);
 
         set_string(document, &["ocr", "language"], &self.ocr.language);
     }
@@ -668,7 +667,8 @@ mod tests {
         assert_eq!(config.editor.shape_width, 4);
         assert_eq!(config.editor.shape_pattern, StrokePattern::Solid);
         assert_eq!(config.editor.zoom, Zoom::Fit);
-        assert!(config.tray.enabled);
+        assert!(!config.tray.enabled);
+        assert!(!config.tray.asked);
         assert_eq!(config.ocr.language, "ita+eng");
     }
 
@@ -736,6 +736,30 @@ mod tests {
         config = Config::default();
         config.save.template = "   ".to_owned();
         assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn an_old_tray_section_keeps_its_choice_and_flags_the_question() {
+        // Configs written by 0.2 have `enabled` but no `asked`: the user keeps
+        // the old choice and sees the question once after the upgrade.
+        let (_dir, path) = temp_config("[tray]\nenabled = true\n");
+        let config = Config::load(&path).expect("parses");
+        assert!(config.tray.enabled);
+        assert!(!config.tray.asked);
+    }
+
+    #[test]
+    fn the_tray_answer_round_trips() {
+        let dir = TempDir::new().expect("tempdir");
+        let path = dir.path().join("config.toml");
+
+        let mut config = Config::default();
+        config.tray.enabled = true;
+        config.tray.asked = true;
+        config.save(&path).expect("saves");
+
+        let loaded = Config::load(&path).expect("parses");
+        assert_eq!(loaded.tray, config.tray);
     }
 
     #[test]

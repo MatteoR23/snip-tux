@@ -3,11 +3,11 @@
 ## Stato avanzamento
 
 - Stato: in corso
-- Avanzamento: 4/6 passi (67%)
-- Ultimo aggiornamento: 2026-12-07 0040
-- In corso: F5 — onboarding, autostart e cambio silenzioso
+- Avanzamento: 5/6 passi (83%)
+- Ultimo aggiornamento: 2026-12-07 0043
+- In corso: F6 — verifica, misure e documentazione
 - Bloccato da: —
-- Prossima azione: F5 — domanda al primo avvio e `[tray] asked`
+- Prossima azione: F6 — proba clipboard nell'entrypoint, PSS e docs
 
 | Passo | Stato |
 |---|---|
@@ -15,7 +15,8 @@
 | F2 — Rilevamento manager e politica effettiva | fatto |
 | F3 — Supervisore owner della selezione | fatto |
 | F4 — Handoff dal processo di cattura | fatto |
-| F5 — Onboarding, autostart e cambio silenzioso | in corso |
+| F5 — Onboarding, autostart e cambio silenzioso | fatto |
+| F6 — Verifica, misure e documentazione | in corso |
 | F3 — Supervisore owner della selezione | da fare |
 | F4 — Handoff dal processo di cattura | da fare |
 | F5 — Onboarding, autostart e cambio silenzioso | da fare |
@@ -286,6 +287,14 @@ processo GTK separato e confronta il checksum: `PASS`, INCR compreso.
 - Il cambio manager non riscrive il config e non mostra nulla.
 - Verifica: test sul config (round-trip, config vecchio senza `asked`), prova
   manuale del dialogo su X11 1x e 2x.
+
+**Esito.** `TrayConfig { enabled, asked }` con default `false/false`; un config
+0.2 con `enabled = true` e senza `asked` conserva la scelta e riceve la domanda
+al primo avvio dopo l'aggiornamento. Il dialogo si presenta senza parent
+(`adw::AlertDialog`), con default Sì quando manca il manager e No quando c'è.
+Verificato sotto Xvfb con `xdotool` a 1x e `GDK_SCALE=2`: Invio → `enabled=true`,
+`asked=true`, autostart presente; Esc → `enabled=false`, `asked=true`, autostart
+assente. `--no-editor` salta la domanda, `--resident` non la pone.
 
 ### F6 — Verifica, misure e documentazione
 

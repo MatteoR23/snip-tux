@@ -20,6 +20,7 @@ use image::RgbaImage;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 
+use crate::autostart;
 use crate::capture::{self, PixelSource, compose_selection};
 use crate::clipboard;
 use crate::clipboard_owner;
@@ -107,6 +108,14 @@ fn activate(application: &adw::Application, runtime: Rc<Runtime>) {
     let mode = runtime.startup.mode.unwrap_or(config.capture.mode);
     tracing::debug!(?mode, "activate: starting capture");
 
+    // The one-time question needs an interactive launch: `--no-editor` is the
+    // scripting path and must not block on a dialog. When it is skipped,
+    // `asked` stays false and the next interactive launch asks.
+    if !config.tray.asked && runtime.startup.open_editor {
+        ask_about_tray(application, mode, Rc::clone(&runtime), config);
+        return;
+    }
+
     // Warm the clipboard keeper before the user selects a region, so the copy
     // at the end of the capture does not have to wait for a cold process.
     let policy = clipboard::policy(clipboard::manager_available(), config.tray.enabled);
@@ -115,6 +124,65 @@ fn activate(application: &adw::Application, runtime: Rc<Runtime>) {
     }
 
     begin_capture(application, mode, Rc::clone(&runtime), config);
+}
+
+/// Ask once whether the background clipboard keeper is wanted.
+///
+/// The question is shown even when a manager is running, as requested: the
+/// answer is the user's, and the default reflects whether the tray has a job.
+fn ask_about_tray(
+    application: &adw::Application,
+    mode: CaptureMode,
+    runtime: Rc<Runtime>,
+    config: Config,
+) {
+    let manager = clipboard::manager_available();
+    let body = if manager {
+        "A clipboard manager is running, so a copied image survives after Snip Tux \
+         closes. A tray icon is not needed for the clipboard. Do you still want one to \
+         start captures?"
+    } else {
+        "No clipboard manager is running. Without one, a copied image is lost when \
+         Snip Tux closes. Keeping Snip Tux in the background with a tray icon preserves \
+         the last image. Enable it?"
+    };
+
+    let dialog = adw::AlertDialog::builder()
+        .heading("Clipboard and tray")
+        .body(body)
+        .default_response(if manager { "no" } else { "yes" })
+        .close_response("no")
+        .build();
+    dialog.add_responses(&[("yes", "Keep in background"), ("no", "No background")]);
+
+    let application = application.clone();
+    let hold = application.hold();
+    dialog.choose(
+        None::<&gtk4::Widget>,
+        gio::Cancellable::NONE,
+        move |response| {
+            let enabled = response == "yes";
+
+            let mut config = config;
+            config.tray.enabled = enabled;
+            config.tray.asked = true;
+            if let Err(error) = config.save(&runtime.startup.config_path) {
+                tracing::warn!("could not save the tray choice: {error:#}");
+            }
+
+            if enabled {
+                if let Err(error) = autostart::enable() {
+                    tracing::warn!("could not install the autostart entry: {error:#}");
+                }
+                clipboard_owner::ensure_running(&runtime.startup.config_path);
+            } else if let Err(error) = autostart::disable() {
+                tracing::warn!("could not remove the autostart entry: {error:#}");
+            }
+
+            begin_capture(&application, mode, Rc::clone(&runtime), config);
+            drop(hold);
+        },
+    );
 }
 
 impl Runtime {

@@ -32,7 +32,11 @@ shape_pattern = "solid" # solid | dashed | dotted
 zoom = "fit" # fit | 100
 
 [tray]
-enabled = true
+# Keep the last capture in the clipboard after the app closes when no clipboard
+# manager is running. Requires the background supervisor and its tray icon.
+# Asked once at first launch; `false` means save-only.
+enabled = false
+asked = false
 
 [ocr]
 language = "ita+eng"
