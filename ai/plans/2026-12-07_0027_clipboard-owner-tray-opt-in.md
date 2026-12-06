@@ -3,16 +3,17 @@
 ## Stato avanzamento
 
 - Stato: in corso
-- Avanzamento: 1/6 passi (17%)
-- Ultimo aggiornamento: 2026-12-07 0031
-- In corso: F2 — rilevamento manager e politica effettiva
+- Avanzamento: 2/6 passi (33%)
+- Ultimo aggiornamento: 2026-12-07 0032
+- In corso: F3 — supervisore owner della selezione
 - Bloccato da: —
-- Prossima azione: F2 — rilevare `CLIPBOARD_MANAGER` e definire `Policy`
+- Prossima azione: F3 — owner GDK e oggetto D-Bus `OfferImage`
 
 | Passo | Stato |
 |---|---|
 | F1 — Rimozione dell'hotkey interno | fatto |
-| F2 — Rilevamento manager e politica effettiva | in corso |
+| F2 — Rilevamento manager e politica effettiva | fatto |
+| F3 — Supervisore owner della selezione | in corso |
 | F3 — Supervisore owner della selezione | da fare |
 | F4 — Handoff dal processo di cattura | da fare |
 | F5 — Onboarding, autostart e cambio silenzioso | da fare |
@@ -228,6 +229,12 @@ quello del repo, in locale, si monta e si usa `--entrypoint /build/docker/entryp
   `finish()`.
 - Verifica: test unitari headless; `--doctor` stampa manager sì/no e la politica
   che applicherebbe.
+
+**Esito.** `manager_available()` interroga `CLIPBOARD_MANAGER` con `x11rb`
+(`intern_atom` + `get_selection_owner`), `false` senza display. La politica ha
+firma a due argomenti (`manager`, `tray`): il fallback quando il supervisore non
+è raggiungibile lo decide il chiamante in F4, perché solo lui può tentare
+l'avvio. Tre test sulla matrice; `--doctor` stampa `clipboard: manager=... policy=...`.
 
 ### F3 — Supervisore owner della selezione
 

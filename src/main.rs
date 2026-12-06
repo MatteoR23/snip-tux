@@ -154,6 +154,12 @@ fn doctor(config_path: &Path) -> ExitCode {
             report_ocr(&config);
             report_autostart();
             println!("tray: enabled={}", config.tray.enabled);
+            let manager = snip_tux::clipboard::manager_available();
+            println!(
+                "clipboard: manager={} policy={:?}",
+                if manager { "yes" } else { "no" },
+                snip_tux::clipboard::policy(manager, config.tray.enabled)
+            );
         }
         Err(error) => {
             println!("config: {} (error)", config_path.display());
