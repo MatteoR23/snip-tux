@@ -1,10 +1,11 @@
 # AGENTS.md
 
 Snip Tux is a lightweight Windows 11-style screenshot tool for Linux, written in Rust with GTK4.
-0.1 targets X11; Wayland lands in 0.2. GNOME Xorg is supported through the X11
-backend. GNOME Wayland is planned through the desktop portal plus a fullscreen
-overlay over the frozen capture, never a Shell extension: see
-`ai/plans/2026-12-07_0054_wayland-gnome-kde.md`.
+0.1 and 0.2 target X11. GNOME Xorg is supported through the X11 backend.
+Wayland is the current target: GNOME Wayland and KDE Wayland through the
+desktop portal, with an overlay over the frozen capture (fullscreen on GNOME,
+layer-shell on KDE), never a Shell extension. Until that path ships, the binary
+exits 3 on GNOME Wayland with an actionable message.
 
 ## Start here
 
@@ -98,12 +99,12 @@ The host may have newer GTK; never rely on it for release behavior.
   gtk4-layer-shell 0.7.1. Do not bump without a decision in the active plan.
 - No GSettings/dconf. Settings are `~/.config/snip-tux/config.toml`, edited with
   `toml_edit`, preserving comments and unknown keys.
-- GNOME Wayland is supported through the desktop portal: pixels from
-  `org.freedesktop.portal.Screenshot`, overlay as a fullscreen window over the
-  frozen capture, selection and editing unchanged. A GNOME Shell extension is
-  never an option: per-version maintenance is out of scope. Until the portal
-  path lands (plan `2026-12-07_0054_wayland-gnome-kde.md`, W3–W4), the binary
-  still exits 3 on GNOME Wayland with an actionable message.
+- Wayland support means GNOME and KDE through the desktop portal: pixels from
+  `org.freedesktop.portal.Screenshot`, overlay over the frozen capture
+  (fullscreen window on GNOME, layer-shell surface on KDE), selection and
+  editing unchanged. A GNOME Shell extension is never an option: per-version
+  maintenance is out of scope. Until this path ships, the binary exits 3 on
+  GNOME Wayland with an actionable message.
 - Keep pixel source, overlay host, and window provider separate; do not couple
   X11 and Wayland logic in shared code.
 - Unsafe is allowed only for shm/mmap buffer handling in `src/capture`;
