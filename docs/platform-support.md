@@ -48,14 +48,13 @@ Detection uses `XDG_SESSION_TYPE`/`WAYLAND_DISPLAY` plus
   `SAVE_TARGETS`: the image survives only while its process runs (GNOME plan,
   G8).
 - **Resident model**: `--resident` runs a supervisor that holds no GTK state;
-  a capture is a child process that exits when the editor closes. The shortcut
-  and the tray are X11-only in 0.2: `XGrabKey` and StatusNotifierItem have no
-  Wayland equivalent without the `GlobalShortcuts` portal and a tray host. The
-  Wayland phase revisits both.
+  a capture is a child process that exits when the editor closes. The tray is
+  X11-only in 0.2: StatusNotifierItem has no Wayland equivalent without a tray
+  host. The Wayland phase revisits it.
 - **Autostart**: the tray menu's "Start at login" writes
   `$XDG_CONFIG_HOME/autostart/snip-tux.desktop`, which runs `snip-tux
-  --resident`; the tray and the shortcut come up without a capture. Without
-  it the shortcut only works after a manual launch.
+  --resident`; the tray comes up without a capture. Without it the tray only
+  appears after a manual launch.
 - **OCR needs tessdata**: the `.deb` depends on the tesseract runtime and
   recommends the English and Italian language packs. `--doctor` reports the
   tessdata directory and the missing languages.

@@ -57,11 +57,11 @@ struct Cli {
     no_editor: bool,
 
     /// Accepted for compatibility: the capture UI always exits after the
-    /// capture. The tray and the shortcut come from `--resident`.
+    /// capture. The tray comes from `--resident`.
     #[arg(long)]
     no_resident: bool,
 
-    /// Run the tray and global shortcut supervisor in the background.
+    /// Run the tray supervisor in the background.
     ///
     /// This is what the autostart entry runs. The supervisor holds no GTK
     /// state; every capture is a separate process that exits when the editor
@@ -153,10 +153,6 @@ fn doctor(config_path: &Path) -> ExitCode {
             );
             report_ocr(&config);
             report_autostart();
-            println!(
-                "hotkey: enabled={} accelerator={}",
-                config.hotkey.enabled, config.hotkey.accelerator
-            );
             println!("tray: enabled={}", config.tray.enabled);
         }
         Err(error) => {

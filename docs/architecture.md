@@ -108,11 +108,11 @@ veil plus a cut-out, so the selected pixels are literally the captured ones.
 
 ## Resident supervisor
 
-`--resident` runs a supervisor with a GLib main loop: config, the X11 key grab
-and the StatusNotifierItem. It never calls `gtk4::init()`: linking GTK costs
-about 2 MB PSS, initializing it brings in the whole GL stack. A capture is a
-child process started with `--no-resident`; it exits when the editor closes, so
-image buffers and GTK/GL state are not kept between captures.
+`--resident` runs a supervisor with a GLib main loop: config, the
+StatusNotifierItem and the clipboard owner. It never calls `gtk4::init()`:
+linking GTK costs about 2 MB PSS, initializing it brings in the whole GL stack.
+A capture is a child process started with `--no-resident`; it exits when the
+editor closes, so image buffers and GTK/GL state are not kept between captures.
 
 - Single instance: the supervisor owns
   `io.github.MatteoR23.SnipTux.Resident` with `RequestName`; a second
@@ -174,7 +174,6 @@ src/
 │   └── place/     where the canvas window goes (x11 now, fullscreen on Wayland)
 ├── editor/        document, annotations, styles, export, OCR (leptess)
 ├── clipboard.rs   image/text clipboard
-├── hotkey.rs      X11 XGrabKey; GlobalShortcuts on Wayland later
 └── tray.rs        StatusNotifierItem + DBusMenu over gio
 ```
 

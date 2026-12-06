@@ -302,22 +302,6 @@ impl Default for EditorConfig {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct HotkeyConfig {
-    pub enabled: bool,
-    pub accelerator: String,
-}
-
-impl Default for HotkeyConfig {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            accelerator: "<Super><Shift>s".to_owned(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
 pub struct TrayConfig {
     pub enabled: bool,
 }
@@ -350,7 +334,6 @@ pub struct Config {
     pub after_capture: AfterCaptureConfig,
     pub save: SaveConfig,
     pub editor: EditorConfig,
-    pub hotkey: HotkeyConfig,
     pub tray: TrayConfig,
     pub ocr: OcrConfig,
 }
@@ -363,7 +346,6 @@ impl Default for Config {
             after_capture: AfterCaptureConfig::default(),
             save: SaveConfig::default(),
             editor: EditorConfig::default(),
-            hotkey: HotkeyConfig::default(),
             tray: TrayConfig::default(),
             ocr: OcrConfig::default(),
         }
@@ -433,11 +415,6 @@ impl Config {
 
         if self.editor.shape_width == 0 {
             bail!("editor.shape_width must be greater than zero");
-        }
-
-        if self.hotkey.enabled {
-            crate::hotkey::Accelerator::parse(&self.hotkey.accelerator)
-                .context("invalid hotkey.accelerator")?;
         }
 
         Ok(())
@@ -573,13 +550,6 @@ impl Config {
             },
         );
 
-        set_boolean(document, &["hotkey", "enabled"], self.hotkey.enabled);
-        set_string(
-            document,
-            &["hotkey", "accelerator"],
-            &self.hotkey.accelerator,
-        );
-
         set_boolean(document, &["tray", "enabled"], self.tray.enabled);
 
         set_string(document, &["ocr", "language"], &self.ocr.language);
@@ -698,8 +668,6 @@ mod tests {
         assert_eq!(config.editor.shape_width, 4);
         assert_eq!(config.editor.shape_pattern, StrokePattern::Solid);
         assert_eq!(config.editor.zoom, Zoom::Fit);
-        assert!(config.hotkey.enabled);
-        assert_eq!(config.hotkey.accelerator, "<Super><Shift>s");
         assert!(config.tray.enabled);
         assert_eq!(config.ocr.language, "ita+eng");
     }
@@ -768,19 +736,6 @@ mod tests {
         config = Config::default();
         config.save.template = "   ".to_owned();
         assert!(config.validate().is_err());
-
-        config = Config::default();
-        config.hotkey.accelerator.clear();
-        assert!(config.validate().is_err());
-
-        config = Config::default();
-        config.hotkey.accelerator = "<Hyper>s".to_owned();
-        assert!(config.validate().is_err());
-
-        config = Config::default();
-        config.hotkey.enabled = false;
-        config.hotkey.accelerator.clear();
-        assert!(config.validate().is_ok());
     }
 
     #[test]

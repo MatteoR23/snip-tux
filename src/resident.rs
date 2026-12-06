@@ -1,7 +1,7 @@
 //! Resident supervisor: tray and global shortcut without GTK.
 //!
-//! `--resident` runs a GLib main loop that owns the StatusNotifierItem and the
-//! X11 key grab. A capture is a separate child process started with the normal
+//! `--resident` runs a GLib main loop that owns the StatusNotifierItem.
+//! A capture is a separate child process started with the normal
 //! GTK UI; it exits when the editor closes, so GTK, Mesa and the image buffers
 //! are not kept for the life of the session.
 //!
@@ -19,7 +19,6 @@ use glib::ExitCode;
 use glib::variant::ToVariant;
 
 use crate::config::{CaptureMode, Config};
-use crate::hotkey;
 use crate::tray;
 
 /// Well-known name that keeps a single supervisor. The capture UI uses the
@@ -49,10 +48,10 @@ pub fn run(options: Options) -> ExitCode {
 fn supervise(options: Options) -> Result<()> {
     let config = Config::load_or_create(&options.config_path)?;
 
-    if !config.tray.enabled && !config.hotkey.enabled {
+    if !config.tray.enabled {
         eprintln!(
-            "warning: --resident started no tray and no shortcut: enable \
-             [tray].enabled or [hotkey].enabled, or run without --resident"
+            "warning: --resident started no tray: enable [tray].enabled \
+             or run without --resident"
         );
         return Ok(());
     }
@@ -80,45 +79,21 @@ fn supervise(options: Options) -> Result<()> {
         })
     };
 
-    let hotkey = if config.hotkey.enabled {
-        let spawn = Rc::clone(&spawn);
-        match hotkey::Hotkey::install(&config.hotkey.accelerator, move || spawn()) {
-            Ok(hotkey) => Some(hotkey),
-            Err(error) => {
-                // Losing the shortcut must not cost the tray.
-                eprintln!("warning: the global shortcut is unavailable: {error:#}");
-                None
-            }
-        }
-    } else {
-        None
-    };
-
-    let tray = if config.tray.enabled {
+    let _tray = {
         let spawn = Rc::clone(&spawn);
         let quit_loop = main_loop.clone();
         match tray::install(move || spawn(), move || quit_loop.quit()) {
-            Ok(tray) => Some(tray),
+            Ok(tray) => tray,
             Err(error) => {
+                // Nothing is listening: behave like the one-shot tool instead
+                // of lingering invisibly.
                 eprintln!("warning: the tray icon is unavailable: {error:#}");
-                None
+                return Ok(());
             }
         }
-    } else {
-        None
     };
 
-    if hotkey.is_none() && tray.is_none() {
-        // Nothing is listening: behave like the one-shot tool instead of
-        // lingering invisibly.
-        return Ok(());
-    }
-
-    tracing::debug!(
-        hotkey = hotkey.is_some(),
-        tray = tray.is_some(),
-        "supervising"
-    );
+    tracing::debug!("supervising");
     main_loop.run();
     Ok(())
 }

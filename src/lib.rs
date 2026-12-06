@@ -11,7 +11,6 @@ pub mod clipboard;
 pub mod config;
 pub mod display;
 pub mod editor;
-pub mod hotkey;
 pub mod overlay;
 pub mod resident;
 pub mod tray;

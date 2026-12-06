@@ -3,13 +3,13 @@
 A lightweight, native Linux screenshot tool inspired by the Windows 11 Snipping Tool.
 Written in Rust with GTK4 and libadwaita.
 
-> **Status: early development.** 0.2 is the second X11 release: OCR, the
-> global shortcut and the tray icon are in. Wayland is next.
+> **Status: early development.** 0.2 is the second X11 release: OCR and the
+> tray icon are in. Wayland is next.
 
 ## Why
 
 Linux has excellent screenshot utilities, but none reproduces the Snipping Tool
-workflow end to end: a global shortcut, a frozen-screen overlay, rectangle /
+workflow end to end: a frozen-screen overlay, rectangle /
 window / fullscreen / freeform selection, a delay, automatic copy, and an editor
 with annotations and OCR. Snip Tux aims to fill that gap with a small native
 binary and no Electron, Qt, or Python runtime.
@@ -41,10 +41,10 @@ silently failing. See [docs/platform-support.md](docs/platform-support.md).
   highlighter and rectangle/ellipse outlines with colour, width and pattern,
   eraser, ruler, undo/redo
 - OCR from the editor, copied straight to the clipboard
-- Global shortcut and StatusNotifierItem tray icon on X11, held by a supervisor
-  that does not initialize GTK
-- `--resident` starts the tray/shortcut supervisor; every capture is a separate
-  process that exits when the editor closes. `--no-resident` is accepted for
+- StatusNotifierItem tray icon on X11, held by a supervisor that does not
+  initialize GTK; bind a shortcut in your desktop to `snip-tux`
+- `--resident` starts the tray supervisor; every capture is a separate process
+  that exits when the editor closes. `--no-resident` is accepted for
   compatibility with scripts
 - The supervisor stays around 13 MB PSS; a capture returns its memory when the
   editor closes

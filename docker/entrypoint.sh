@@ -149,7 +149,6 @@ cmd_test_x11() {
     local capture="${CARGO_TARGET_DIR:-target}/debug/examples/x11_capture"
     local test_window="${CARGO_TARGET_DIR:-target}/debug/examples/x11_test_window"
     local overlay="${CARGO_TARGET_DIR:-target}/debug/examples/x11_overlay"
-    local hotkey_probe="${CARGO_TARGET_DIR:-target}/debug/examples/x11_hotkey"
     local sni_probe="${CARGO_TARGET_DIR:-target}/debug/examples/sni_probe"
 
     log "mapping the test window"
@@ -241,16 +240,6 @@ cmd_test_x11() {
         || fail "the canvas does not cover the far corner: ${corner:-<none>} vs ${dimmed:-<none>}"
 
     grep '^mapped:' "${out}/overlay.log" | sed 's/^/  overlay /'
-
-    # The shortcut must be grabbable, and a second grab on the same
-    # combination must be refused: that is how a conflict with another
-    # application is reported to the user.
-    log "checking the global shortcut"
-    if ! DISPLAY="${display}" "${hotkey_probe}" >"${out}/hotkey.log" 2>&1; then
-        cat "${out}/hotkey.log" >&2
-        fail "the global shortcut probe failed"
-    fi
-    grep '^PASS' "${out}/hotkey.log" | sed 's/^/  hotkey /'
 
     # The tray talks to a StatusNotifier watcher over D-Bus. A private session
     # bus keeps the check independent from the developer's desktop.

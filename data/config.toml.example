@@ -31,11 +31,6 @@ shape_width = 4
 shape_pattern = "solid" # solid | dashed | dotted
 zoom = "fit" # fit | 100
 
-[hotkey]
-enabled = true
-# Combinations like "<Super><Shift>s", or a dedicated key alone such as "Print".
-accelerator = "<Super><Shift>s"
-
 [tray]
 enabled = true
 

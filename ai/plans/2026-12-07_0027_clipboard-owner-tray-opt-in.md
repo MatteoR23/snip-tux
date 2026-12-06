@@ -2,17 +2,17 @@
 
 ## Stato avanzamento
 
-- Stato: pronto
-- Avanzamento: 0/6 passi (0%)
-- Ultimo aggiornamento: 2026-12-07 0027
-- In corso: —
+- Stato: in corso
+- Avanzamento: 1/6 passi (17%)
+- Ultimo aggiornamento: 2026-12-07 0031
+- In corso: F2 — rilevamento manager e politica effettiva
 - Bloccato da: —
-- Prossima azione: F1 — rimuovere l'hotkey interno dopo l'ok dell'autore
+- Prossima azione: F2 — rilevare `CLIPBOARD_MANAGER` e definire `Policy`
 
 | Passo | Stato |
 |---|---|
-| F1 — Rimozione dell'hotkey interno | da fare |
-| F2 — Rilevamento manager e politica effettiva | da fare |
+| F1 — Rimozione dell'hotkey interno | fatto |
+| F2 — Rilevamento manager e politica effettiva | in corso |
 | F3 — Supervisore owner della selezione | da fare |
 | F4 — Handoff dal processo di cattura | da fare |
 | F5 — Onboarding, autostart e cambio silenzioso | da fare |
@@ -213,6 +213,12 @@ Le chiavi `[hotkey]` già presenti nei config degli utenti restano nel file
 - Aggiornare testi di aiuto, man page e README.
 - Verifica: `./docker/run.sh test` verde, nessun riferimento residuo a
   `hotkey` fuori da `docs/releases/` e dai piani archiviati.
+
+**Esito.** Modulo, config, validazione, esempio, proba, README, man page,
+`docs/` e `config.toml.example` ripuliti. `resident` ora esce con un avviso se
+`[tray].enabled` è falso. Suite verde (176 test), clippy e fmt puliti; la proba
+Xvfb non esegue più il grab. L'entrypoint è cotto nell'immagine: per provare
+quello del repo, in locale, si monta e si usa `--entrypoint /build/docker/entrypoint.sh`.
 
 ### F2 — Rilevamento manager e politica effettiva
 
