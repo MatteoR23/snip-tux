@@ -36,18 +36,22 @@ silently failing. See [docs/platform-support.md](docs/platform-support.md).
 - Multi-monitor virtual desktop, including mixed DPI and rotated outputs
 - Frozen-screen overlay with crosshair, size label, and a floating mode bar
 - Capture delay (3 / 5 / 10 seconds)
-- Automatic copy to clipboard and optional save
+- Automatic copy to clipboard and optional save; when no clipboard manager is
+  running, an opt-in background supervisor keeps the last image alive
 - Editor: scrollable preview with fit/100%/Ctrl+wheel zoom, crop, pen,
   highlighter and rectangle/ellipse outlines with colour, width and pattern,
   eraser, ruler, undo/redo
 - OCR from the editor, copied straight to the clipboard
-- StatusNotifierItem tray icon on X11, held by a supervisor that does not
-  initialize GTK; bind a shortcut in your desktop to `snip-tux`
+- StatusNotifierItem tray icon on X11, opt-in at first launch: it is the handle
+  of the background process that keeps the copy when no clipboard manager is
+  running. It never initializes GTK; bind a shortcut in your desktop to
+  `snip-tux`
 - `--resident` starts the tray supervisor; every capture is a separate process
   that exits when the editor closes. `--no-resident` is accepted for
   compatibility with scripts
-- The supervisor stays around 13 MB PSS; a capture returns its memory when the
-  editor closes
+- At rest the supervisor holds about 26 MB RSS in the test container, the same
+  as before the clipboard owner; a held PNG adds its own size and is released
+  when another app takes the selection
 - "Start at login" in the tray menu, stored as an XDG autostart entry
 - `config.toml` in `~/.config/snip-tux/` (no GSettings, no dconf)
 - CLI flags for scripting and desktop shortcuts

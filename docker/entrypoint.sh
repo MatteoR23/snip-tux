@@ -123,7 +123,7 @@ cmd_test() {
 #      pixel-exact, and dims everything around it.
 cmd_test_x11() {
     log "building the X11 examples"
-    cargo build --locked --examples
+    cargo build --locked --examples --bins
 
     local display=":99"
     local out
@@ -256,6 +256,30 @@ cmd_test_x11() {
         fail "the tray probe failed"
     else
         grep '^PASS' "${out}/sni.log" | sed 's/^/  tray /'
+    fi
+
+    # The clipboard owner needs a running supervisor, a private session bus and
+    # a display. A large PNG exercises INCR; the probe decodes it with GDK in a
+    # separate process and compares the content.
+    log "checking the clipboard owner"
+    if ! getent passwd "$(id -u)" >/dev/null 2>&1; then
+        printf '  clipboard SKIP: uid %s has no passwd entry, dbus-daemon cannot start\n' "$(id -u)"
+    else
+        local clipboard_config="${out}/clipboard.toml"
+        local clipboard_probe="${CARGO_TARGET_DIR:-target}/debug/examples/x11_clipboard"
+        local supervisor="${CARGO_TARGET_DIR:-target}/debug/snip-tux"
+        printf '[tray]\nenabled = true\nasked = true\n' >"${clipboard_config}"
+        if ! dbus-run-session -- bash -c "
+            DISPLAY='${display}' '${supervisor}' --resident --config '${clipboard_config}' &
+            supervisor_pid=\$!
+            trap 'kill \$supervisor_pid 2>/dev/null' EXIT
+            sleep 1
+            DISPLAY='${display}' '${clipboard_probe}' '${clipboard_config}'
+        " >"${out}/clipboard.log" 2>&1; then
+            cat "${out}/clipboard.log" >&2
+            fail "the clipboard probe failed"
+        fi
+        grep '^PASS' "${out}/clipboard.log" | sed 's/^/  clipboard /'
     fi
 }
 

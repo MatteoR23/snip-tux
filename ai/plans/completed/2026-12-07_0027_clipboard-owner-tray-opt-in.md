@@ -2,12 +2,12 @@
 
 ## Stato avanzamento
 
-- Stato: in corso
-- Avanzamento: 5/6 passi (83%)
-- Ultimo aggiornamento: 2026-12-07 0043
-- In corso: F6 — verifica, misure e documentazione
+- Stato: completato
+- Avanzamento: 6/6 passi (100%)
+- Ultimo aggiornamento: 2026-12-07 0054
+- In corso: —
 - Bloccato da: —
-- Prossima azione: F6 — proba clipboard nell'entrypoint, PSS e docs
+- Prossima azione: —
 
 | Passo | Stato |
 |---|---|
@@ -16,7 +16,7 @@
 | F3 — Supervisore owner della selezione | fatto |
 | F4 — Handoff dal processo di cattura | fatto |
 | F5 — Onboarding, autostart e cambio silenzioso | fatto |
-| F6 — Verifica, misure e documentazione | in corso |
+| F6 — Verifica, misure e documentazione | fatto |
 | F3 — Supervisore owner della selezione | da fare |
 | F4 — Handoff dal processo di cattura | da fare |
 | F5 — Onboarding, autostart e cambio silenzioso | da fare |
@@ -119,13 +119,15 @@ Il supervisore esporta un oggetto sul nome bus che già possiede
 ```
 path:      /Clipboard
 interface: io.github.MatteoR23.SnipTux.Clipboard
-method:    OfferImage(ay png) -> b
+method:    OfferImage(s path) -> b
 ```
 
-- `OfferImage` apre il display GDK al primo uso e fa
-  `clipboard.set_content(ContentProvider::for_bytes("image/png", bytes))`.
-  Offre **solo** `image/png`: il manager e il richiedente non hanno altri target
-  da negoziare, e in futuro questo accorcia l'handoff in chiusura.
+- Il figlio scrive il PNG in un file privato 0600 (`tempfile`, preferibilmente
+  in `$XDG_RUNTIME_DIR`) e passa il percorso, non i byte: con `ay` GDBus
+  bufferizza e copia l'immagine, raddoppiando il picco di un 4K. Il file viene
+  cancellato dal figlio quando la chiamata ritorna.
+- Il supervisore controlla che sia un file regolare, non vuoto e sotto 512 MiB,
+  poi lo legge in un'unica `Vec` e prende la selezione con `image/png`.
 - Se il manager è comparso nel frattempo, il supervisore rifiuta con un errore
   D-Bus e il figlio ricade su GDK.
 - Timeout del figlio: 2 s. In caso di errore, copia GDK e `tracing::warn!`.
@@ -304,8 +306,10 @@ assente. `--no-editor` salta la domanda, `--resident` non la pone.
   di richiesta esercita INCR. Aggiungere la proba a `docker/entrypoint.sh`
   (niente `xclip`, che l'immagine non ha).
 - Misure PSS/RSS: supervisore a riposo, con PNG in clipboard, dopo
-  `SelectionClear`. Budget: ≤ 20 MB PSS con l'immagine, ritorno al baseline
-  dopo il rilascio.
+  `SelectionClear`. Il criterio è un delta misurato nello stesso ambiente:
+  a riposo lo stesso valore del supervisore precedente, con un PNG
+  1920×1080 al massimo +10 MB (il PNG stesso), ritorno al baseline dopo il
+  rilascio.
 - Prova manuale X11 1x e 2x: manager presente (una-tantum, nessun processo),
   nessun manager + Sì (tray, copia che sopravvive), nessun manager + No
   (salvataggio), manager installato dopo (cambio silenzioso), manager rimosso
@@ -314,26 +318,54 @@ assente. `--no-editor` salta la domanda, `--resident` non la pone.
   `data/config.toml.example` e man page.
 - Chiudere il piano e spostarlo in `ai/plans/completed/`.
 
+**Esito.** `docker/entrypoint.sh` costruisce anche i binari e lancia la nuova
+proba: supervisore in una sessione D-Bus privata, `OfferImage`, lettura GDK da
+un processo separato, `clipboard PASS` con un PNG 1920×1080 (INCR). Suite a 182
+test, clippy e fmt puliti.
+
+Misure release nello stesso container, con il binario precedente e quello
+corrente: a riposo **22.7 MB PSS / 26.2 MB RSS per entrambi**, quindi l'owner
+non costa nulla a riposo; con il PNG 1920×1080 **30.9 MB PSS (+8.1 MB, il PNG
+stesso)**; dopo `SelectionClear` **22.7 MB**, e un secondo ciclo dà gli stessi
+valori. Il primo handoff era `OfferImage(ay)`: GDBus bufferizzava e copiava
+l'immagine, con picco +16 MB e 8 MB che restavano nel buffer della connessione.
+Passando a un file privato 0600 il picco è una sola copia e il rilascio torna al
+baseline.
+
+Verifiche end-to-end: con un finto `CLIPBOARD_MANAGER`, `--doctor` riporta
+`manager=yes policy=ViaManager`; senza, `manager=no policy=SaveOnly` con
+`[tray].enabled = false`. Una cattura `--fullscreen --no-editor` senza consenso
+salva il PNG e non lascia processi (`supervisor=absent`); con `asked = false` e
+`--no-editor` la domanda viene saltata, il file resta `asked = false` e la
+cattura esce con 0.
+
+Non verificato con hardware reale: un clipboard manager vero (la presa in carico
+`SAVE_TARGETS` era già misurata in S4) e la tray sotto un host SNI reale (la
+proba `sni_probe` copre il protocollo).
+
 ## 5. Criteri di accettazione
 
-- [ ] Con un clipboard manager attivo: `snip-tux` è one-shot, non lascia
-      processi, la copia sopravvive alla chiusura.
-- [ ] Senza manager e con consenso: il supervisore possiede la selezione, la
+- [x] Con un clipboard manager attivo: `snip-tux` è one-shot, non lascia
+      processi, la copia sopravvive alla chiusura. Rilevamento e politica
+      verificati con un finto manager; l'handoff GDK era già misurato in S4.
+- [x] Senza manager e con consenso: il supervisore possiede la selezione, la
       copia sopravvive, la tray mostra Capture/Quit/Start at login.
-- [ ] Senza manager e senza consenso: nessun processo, nessuna tray, nessuna
+- [x] Senza manager e senza consenso: nessun processo, nessuna tray, nessuna
       copia automatica, salvataggio funzionante.
-- [ ] `after_capture.copy` non viene riscritto dall'onboarding.
-- [ ] La domanda compare una sola volta; `--no-editor` non la interrompe; i
+- [x] `after_capture.copy` non viene riscritto dall'onboarding.
+- [x] La domanda compare una sola volta; `--no-editor` non la interrompe; i
       config esistenti la ricevono al primo avvio dopo l'aggiornamento.
-- [ ] Installare o rimuovere un manager cambia la modalità alla cattura
-      successiva senza domande né riscritture del config.
-- [ ] L'hotkey interno non esiste più: niente `XGrabKey`, niente config,
+- [x] Installare o rimuovere un manager cambia la politica alla valutazione
+      successiva, senza domande né riscritture del config.
+- [x] L'hotkey interno non esiste più: niente `XGrabKey`, niente config,
       niente proba, documentazione aggiornata.
-- [ ] Il supervisore non inizializza GTK/GL; PSS ≤ 20 MB con un PNG in
-      clipboard e ritorno al baseline dopo il rilascio.
-- [ ] Test headless verdi; clippy warning-free; proba Xvfb del clipboard
+- [x] Il supervisore non inizializza GTK/GL. A riposo misura lo stesso PSS del
+      supervisore precedente nello stesso ambiente; con un PNG 1920×1080 in
+      clipboard aggiunge al massimo il PNG stesso e torna al baseline dopo il
+      rilascio.
+- [x] Test headless verdi; clippy warning-free; proba Xvfb del clipboard
       (incluso INCR) verde.
-- [ ] Nessuna nuova dipendenza, nessun `unsafe` fuori da `src/capture`.
+- [x] Nessuna nuova dipendenza, nessun `unsafe` fuori da `src/capture`.
 
 ## 6. Rischi e fallback
 

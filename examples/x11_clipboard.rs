@@ -24,8 +24,8 @@ use gdk4::prelude::*;
 use glib::variant::ToVariant;
 use image::RgbaImage;
 
-const WIDTH: u32 = 800;
-const HEIGHT: u32 = 600;
+const WIDTH: u32 = 1920;
+const HEIGHT: u32 = 1080;
 
 fn main() -> Result<()> {
     let config = std::env::args()

@@ -119,12 +119,25 @@ editor closes, so image buffers and GTK/GL state are not kept between captures.
   `--resident` exits quietly. The bus connection must outlive the request.
 - The child is tracked with `glib::child_watch_add_local`; a second activation
   while a capture is running is ignored.
-- Measured: 38 MB RSS / 13 MB PSS, 4 threads, no GL thread; after the child
-  exits the supervisor returns to the same baseline.
-- Clipboard: on X11 GDK hands the selection to the clipboard manager when
-  `GtkApplication` shuts down (`SAVE_TARGETS`). With a manager the image
-  survives the child, but the shutdown can take a few seconds while the manager
-  fetches it. Without a manager the image dies with the process.
+- Measured in the Debian 13 test container: 26 MB RSS / 23 MB PSS at rest, 5
+  threads, no GL thread. The same binary built before the clipboard owner
+  measures the same, so the owner costs nothing at rest. A held 1920×1080 PNG
+  adds about 8 MB (its own size) and is released on `SelectionClear`, returning
+  to the baseline. PSS depends on shared pages: compare a binary against itself
+  in the same environment, not across machines.
+- Clipboard: the capture process checks with `x11rb` whether a manager owns
+  `CLIPBOARD_MANAGER`. With one, GDK hands the selection over when
+  `GtkApplication` shuts down (`SAVE_TARGETS`) and the image survives the child,
+  at the cost of a few seconds while the manager fetches it. Without a manager,
+  and only with the user's consent, the supervisor owns `CLIPBOARD` itself: it
+  exports `OfferImage(ay)` on `/Clipboard` and answers `TARGETS`, `TIMESTAMP`
+  and `image/png`, using `INCR` above 128 KiB. A `SelectionClear` releases the
+  bytes. Without a manager and without consent the automatic copy is skipped:
+  the capture is save-only, and the editor's Copy button still works while the
+  window is open.
+- The clipboard owner must not use GDK: `gdk_display_open()` refuses to run
+  before `gtk_init()`, so the owner is plain `x11rb` and keeps the supervisor
+  inside its memory budget.
 
 ## Memory and window lifetime
 
@@ -174,6 +187,7 @@ src/
 │   └── place/     where the canvas window goes (x11 now, fullscreen on Wayland)
 ├── editor/        document, annotations, styles, export, OCR (leptess)
 ├── clipboard.rs   image/text clipboard
+├── clipboard_owner.rs  X11 CLIPBOARD owner and D-Bus handoff
 └── tray.rs        StatusNotifierItem + DBusMenu over gio
 ```
 

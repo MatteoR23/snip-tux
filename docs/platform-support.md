@@ -42,19 +42,24 @@ Detection uses `XDG_SESSION_TYPE`/`WAYLAND_DISPLAY` plus
 - **Portal**: the v3 `target` option (area/window) is not implemented by current
   GNOME/KDE backends, so it is not used for selection.
 - **Clipboard on X11**: the selection is owned by the process that copies it.
-  A clipboard manager must take it over (`SAVE_TARGETS`) for the image to
-  survive that process; GDK requests the handoff when the UI exits. Without a
-  manager the image is lost when the window closes. On Wayland there is no
-  `SAVE_TARGETS`: the image survives only while its process runs (GNOME plan,
-  G8).
+  `--doctor` reports whether a clipboard manager owns `CLIPBOARD_MANAGER`. With
+  one, GDK hands the selection over on exit (`SAVE_TARGETS`) and no background
+  process is needed. Without one, keeping the copy requires the background
+  supervisor the first launch offers to enable: it owns the selection itself and
+  serves `image/png`, with INCR for large images. If the user declines, the
+  automatic copy is skipped and the capture is save-only; the editor's Copy
+  button still works while the window is open. On Wayland there is no
+  `SAVE_TARGETS` and the owner is X11-only; the GNOME plan (G8) covers it.
 - **Resident model**: `--resident` runs a supervisor that holds no GTK state;
-  a capture is a child process that exits when the editor closes. The tray is
-  X11-only in 0.2: StatusNotifierItem has no Wayland equivalent without a tray
-  host. The Wayland phase revisits it.
-- **Autostart**: the tray menu's "Start at login" writes
+  a capture is a child process that exits when the editor closes. It runs only
+  when `[tray].enabled` is true, which the first launch asks about: with a
+  clipboard manager it is not needed for the copy. The tray is X11-only:
+  StatusNotifierItem has no Wayland equivalent without a tray host. The Wayland
+  phase revisits it.
+- **Autostart**: answering "keep in background" writes
   `$XDG_CONFIG_HOME/autostart/snip-tux.desktop`, which runs `snip-tux
-  --resident`; the tray comes up without a capture. Without it the tray only
-  appears after a manual launch.
+  --resident`; the tray menu's "Start at login" toggles the same entry. Without
+  it the supervisor starts on demand at the next capture when it is enabled.
 - **OCR needs tessdata**: the `.deb` depends on the tesseract runtime and
   recommends the English and Italian language packs. `--doctor` reports the
   tessdata directory and the missing languages.

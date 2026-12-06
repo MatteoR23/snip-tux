@@ -23,12 +23,13 @@ const PATH: &str = "/Clipboard";
 const INTERFACE: &str = "io.github.MatteoR23.SnipTux.Clipboard";
 const ERROR: &str = "io.github.MatteoR23.SnipTux.Clipboard.Error";
 
-/// The exported interface. `OfferImage` takes the encoded PNG, never RGBA: the
-/// supervisor keeps only a compressed buffer and offers exactly one target.
+/// The exported interface. `OfferImage` takes the path of a private, 0600 PNG
+/// file: D-Bus would otherwise buffer and copy the whole image, doubling the
+/// peak memory of a 4K screenshot. The caller deletes the file after the call.
 const XML: &str = r#"<node>
   <interface name="io.github.MatteoR23.SnipTux.Clipboard">
     <method name="OfferImage">
-      <arg name="png" type="ay" direction="in"/>
+      <arg name="path" type="s" direction="in"/>
       <arg name="stored" type="b" direction="out"/>
     </method>
   </interface>
@@ -151,8 +152,29 @@ mod x11 {
                 .context("cloning the X connection descriptor")
         }
 
+        /// Read the handoff file, then take the selection with `image/png`.
+        pub fn offer_path(&mut self, path: &str) -> Result<()> {
+            let path = std::path::Path::new(path);
+            let metadata =
+                std::fs::metadata(path).with_context(|| format!("reading {}", path.display()))?;
+            if !metadata.is_file() {
+                bail!("the handoff is not a regular file");
+            }
+            if metadata.len() == 0 {
+                bail!("nothing to offer: the handoff is empty");
+            }
+            // A same-user process could point at an endless file; refuse
+            // anything a screenshot cannot plausibly be.
+            const MAX_HANDOFF: u64 = 512 * 1024 * 1024;
+            if metadata.len() > MAX_HANDOFF {
+                bail!("the handoff is too large");
+            }
+            let png = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+            self.offer(png)
+        }
+
         /// Take the selection with `image/png`.
-        pub fn offer(&mut self, png: Vec<u8>) -> Result<()> {
+        fn offer(&mut self, png: Vec<u8>) -> Result<()> {
             if png.is_empty() {
                 bail!("nothing to offer: the image is empty");
             }
@@ -401,7 +423,7 @@ mod x11 {
             bail!("the clipboard owner needs the X11 backend")
         }
 
-        pub fn offer(&mut self, _png: Vec<u8>) -> Result<()> {
+        pub fn offer_path(&mut self, _path: &str) -> Result<()> {
             bail!("the clipboard owner needs the X11 backend")
         }
 
@@ -457,14 +479,14 @@ pub fn install(connection: &gio::DBusConnection) -> Result<Service> {
                     invocation.return_value(None);
                     return;
                 }
-                let Some((png,)) = params.get::<(Vec<u8>,)>() else {
+                let Some((path,)) = params.get::<(String,)>() else {
                     invocation.return_dbus_error(
                         "org.freedesktop.DBus.Error.InvalidArgs",
-                        "expected (ay)",
+                        "expected (s)",
                     );
                     return;
                 };
-                match owner.borrow_mut().offer(png) {
+                match owner.borrow_mut().offer_path(&path) {
                     Ok(()) => {
                         // D-Bus out arguments are always a tuple.
                         let reply = glib::Variant::tuple_from_iter([true.to_variant()]);
@@ -521,7 +543,17 @@ pub fn offer(png: Vec<u8>, config_path: &Path) -> Result<()> {
         wait_for_owner(&connection, Duration::from_secs(2))?;
     }
 
-    let parameters = glib::Variant::tuple_from_iter([png.to_variant()]);
+    let mut file = handoff_file()?;
+    {
+        use std::io::Write as _;
+        file.write_all(&png)
+            .context("writing the clipboard handoff file")?;
+    }
+    let path = file
+        .path()
+        .to_str()
+        .context("the clipboard handoff path is not UTF-8")?;
+    let parameters = glib::Variant::tuple_from_iter([path.to_variant()]);
     let reply = connection
         .call_sync(
             Some(BUS_NAME),
@@ -544,6 +576,21 @@ pub fn offer(png: Vec<u8>, config_path: &Path) -> Result<()> {
         bail!("the clipboard supervisor did not store the image");
     }
     Ok(())
+}
+
+/// A private 0600 file, preferably on the runtime directory (tmpfs) so the
+/// image does not reach the disk. `NamedTempFile` deletes it on drop.
+fn handoff_file() -> Result<tempfile::NamedTempFile> {
+    use tempfile::Builder;
+
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from);
+    match runtime {
+        Some(directory) if directory.is_dir() => Builder::new()
+            .prefix("snip-tux-clipboard-")
+            .tempfile_in(directory),
+        _ => Builder::new().prefix("snip-tux-clipboard-").tempfile(),
+    }
+    .context("creating the clipboard handoff file")
 }
 
 fn session_bus() -> Result<gio::DBusConnection> {
@@ -618,7 +665,7 @@ mod tests {
     #[test]
     fn the_interface_declares_the_png_offer() {
         assert!(XML.contains("name=\"OfferImage\""));
-        assert!(XML.contains("type=\"ay\""));
+        assert!(XML.contains("type=\"s\""));
         assert!(XML.contains("type=\"b\""));
         let node = gio::DBusNodeInfo::for_xml(XML).expect("well-formed");
         assert!(node.lookup_interface(INTERFACE).is_some());
