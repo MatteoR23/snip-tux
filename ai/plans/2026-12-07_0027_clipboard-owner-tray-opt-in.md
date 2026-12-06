@@ -1,0 +1,326 @@
+# Clipboard: owner solo quando serve, tray opt-in
+
+## Stato avanzamento
+
+- Stato: pronto
+- Avanzamento: 0/6 passi (0%)
+- Ultimo aggiornamento: 2026-12-07 0027
+- In corso: —
+- Bloccato da: —
+- Prossima azione: F1 — rimuovere l'hotkey interno dopo l'ok dell'autore
+
+| Passo | Stato |
+|---|---|
+| F1 — Rimozione dell'hotkey interno | da fare |
+| F2 — Rilevamento manager e politica effettiva | da fare |
+| F3 — Supervisore owner della selezione | da fare |
+| F4 — Handoff dal processo di cattura | da fare |
+| F5 — Onboarding, autostart e cambio silenzioso | da fare |
+| F6 — Verifica, misure e documentazione | da fare |
+
+- Data: 2026-12-07
+- Timebox: 2 sessioni
+- Fase precedente: `2026-12-04_2355_supervisore-headless.md` (chiusa)
+- Fase successiva: `2026-12-01_0031_gnome-support.md`, G8 (riusa lo stesso
+  owner su Wayland)
+
+## 1. Obiettivo
+
+La tray deve esistere per un motivo solo: tenere l'immagine copiata quando non
+c'è un clipboard manager. Con un manager la tray non serve e non deve accendersi
+da sola.
+L'app deve chiedere una volta, al primo avvio, se l'utente la vuole, e poi
+adattarsi in silenzio quando un manager compare o sparisce.
+
+Oggi nessuna delle due cose è vera:
+
+- `src/clipboard.rs` mette la texture su GDK e, alla chiusura di
+  `GtkApplication`, GDK su X11 chiama `store_async` → `SAVE_TARGETS` al manager.
+  Ho verificato il sorgente GTK 4.18 (`gdk/x11/gdkclipboard-x11.c`): se nessuno
+  possiede `CLIPBOARD_MANAGER` la chiamata fallisce subito con
+  `G_IO_ERROR_NOT_SUPPORTED`. Quindi senza manager l'immagine muore alla
+  chiusura e non c'è nessuna attesa appesa: i 2–10 s misurati nella fase S4
+  sono il manager che scarica l'immagine.
+- `src/tray.rs` e `src/resident.rs` fanno vivere il supervisore, ma **non**
+  possiedono la selezione: il tray oggi è solo un lanciatore con un pulsante
+  Quit. Senza manager non salva niente.
+- `src/hotkey.rs` fa un `XGrabKey` globale e duplica una cosa che ogni DE sa già
+  fare con una scorciatoia. Il supervisore a riposo costa 13.4 MB PSS.
+
+Il risultato atteso:
+
+| Situazione | Processo in background | Tray | Copia dopo la chiusura |
+|---|---|---|---|
+| C'è un clipboard manager | no | no | sì, la prende il manager |
+| Nessun manager, utente dice sì | sì | sì | sì, la tiene il supervisore |
+| Nessun manager, utente dice no | no | no | no: salvataggio soltanto |
+
+## 2. Decisioni
+
+| Tema | Decisione | Motivo |
+|---|---|---|
+| Hotkey interno | rimosso da codice, config, esempio, proba Docker e documentazione | il DE ha già la sua scorciatoia; l'hotkey è l'unica ragione per tenere il supervisore acceso senza clipboard |
+| Ruolo della tray | handle del processo che possiede la selezione | una tray che non tiene niente è solo RAM |
+| Consenso | domanda una volta, risposta in `[tray]`, campo `asked` | niente domande a ogni cattura; la scelta resta dell'utente |
+| Nuove installazioni | `[tray].enabled = false` di default | accendersi solo con un sì esplicito |
+| Config esistenti | nessuna riscrittura; `asked = false` fa porre la domanda al primo avvio dopo l'aggiornamento | la filosofia cambia, il consenso va raccolto una volta |
+| Manager presente | nessun owner: la copia passa da GDK come oggi | il manager fa già il lavoro |
+| Nessun manager e `tray.enabled = false` | la copia automatica non avviene; il salvataggio resta | non illudere che l'immagine duri |
+| `after_capture.copy` | **non** viene riscritto a `false` | così, quando l'utente installa un manager, la copia riparte da sola, in silenzio |
+| Copia esplicita dall'editor | sempre permessa finché l'editor è aperto | un click "Copy" è una richiesta esplicita, non una promessa di persistenza |
+| Rilevamento | a ogni cattura e all'avvio del supervisore | un manager installato dopo viene visto al giro successivo, senza polling |
+| Owner della selezione | il supervisore, con GDK ma **senza** GTK/GL, PNG via D-Bus | niente codice X11 a mano, INCR e TARGETS gestiti da GDK; stesso schema per G8 |
+| Fallback | se GDK o D-Bus falliscono, copia GDK nel figlio e avviso | il caso raro degrada, non blocca la cattura |
+
+Nota sulla domanda: viene posta anche quando un manager è già attivo, come
+richiesto. In quel caso il testo dice che non serve alla clipboard e il default
+è "No"; un "Sì" tiene la tray come lanciatore, scelta legittima dell'utente.
+
+## 3. Design
+
+### 3.1 Rilevamento e politica
+
+Nuova funzione in `src/clipboard.rs`, sotto `#[cfg(feature = "x11")]`:
+
+```rust
+pub fn manager_available() -> bool
+// x11rb: GetSelectionOwner(CLIPBOARD_MANAGER) != NONE
+// nessun display => false
+```
+
+Una politica pura, testabile senza display:
+
+```rust
+pub enum Policy {
+    ViaManager,        // copia GDK, il manager prende il testimone
+    OwnSelection,      // PNG al supervisore
+    SaveOnly,          // nessuna copia automatica
+}
+
+pub fn policy(manager: bool, tray: bool, owner_reachable: bool) -> Policy
+```
+
+Matrice: manager → `ViaManager`; nessun manager e tray con owner raggiungibile (o
+avviabile) → `OwnSelection`; altrimenti → `SaveOnly`.
+
+Il rilevamento non usa GDK: `x11rb` è già dipendenza della feature `x11` e
+`GetSelectionOwner` è una chiamata sincrona, senza aprire un secondo display
+GDK nel figlio.
+
+### 3.2 Handoff
+
+Il supervisore esporta un oggetto sul nome bus che già possiede
+(`io.github.MatteoR23.SnipTux.Resident`):
+
+```
+path:      /Clipboard
+interface: io.github.MatteoR23.SnipTux.Clipboard
+method:    OfferImage(ay png) -> b
+```
+
+- `OfferImage` apre il display GDK al primo uso e fa
+  `clipboard.set_content(ContentProvider::for_bytes("image/png", bytes))`.
+  Offre **solo** `image/png`: il manager e il richiedente non hanno altri target
+  da negoziare, e in futuro questo accorcia l'handoff in chiusura.
+- Se il manager è comparso nel frattempo, il supervisore rifiuta con un errore
+  D-Bus e il figlio ricade su GDK.
+- Timeout del figlio: 2 s. In caso di errore, copia GDK e `tracing::warn!`.
+- Avvio su richiesta: se `policy` dice `OwnSelection` ma il nome bus non c'è, il
+  figlio lancia `snip-tux --resident` con lo stesso `--config`, attende il nome
+  per al massimo 2 s e riprova una volta. Serve quando l'autostart non è
+  installato o il supervisore è stato chiuso a mano.
+
+### 3.3 Owner nel supervisore
+
+Nuovo modulo `src/clipboard_owner.rs`, che **non** importa `gtk4`:
+
+- `gdk::Display::open($DISPLAY)`, al primo `OfferImage`; se fallisce, errore.
+- `GdkClipboard` del display; `set_content` con i byte PNG in un
+  `glib::Bytes::from_owned`, nessuna decodifica, nessuna texture RGBA.
+- `connect_changed`: quando `!clipboard.is_local()` (un'altra app ha copiato) i
+  byte vengono rilasciati e la memoria torna al baseline.
+- `--resident` all'avvio: se nessun manager, il supervisore è già pronto a
+  ricevere; se c'è un manager non possiede niente e resta solo la tray.
+- Il quit dal menu rilascia la selezione: l'immagine sparisce, ed è documentato.
+
+GDK non è GTK: il modulo può aprire un display e usare il clipboard, ma non deve
+chiamare `gtk4::init()`. La verifica in F6 misura che non compaiano thread GL né
+il salto di memoria di GTK.
+
+### 3.4 Cattura e uscita
+
+In `src/app.rs`, `finish()` calcola `policy` una volta:
+
+- `ViaManager` → `clipboard::copy_image` come oggi.
+- `OwnSelection` → `export::encode(&image, SaveFormat::Png, 92)` e
+  `clipboard_owner::offer(png)`; il figlio non tocca il clipboard GDK, quindi
+  non c'è corsa tra il suo `set_texture` e il claim del supervisore.
+- `SaveOnly` → nessuna copia; il salvataggio segue `after_capture.auto_save`.
+
+L'editor continua a usare `clipboard::copy_image` per il pulsante Copy: lì il
+processo è vivo e la copia funziona, indipendentemente dalla politica.
+
+La chiusura del figlio migliora da sola: quando è il supervisore a possedere la
+selezione, lo shutdown di `GtkApplication` trova `CLIPBOARD_MANAGER` libero e
+`store_async` esce subito, senza i 2–10 s.
+
+### 3.5 Onboarding
+
+Config:
+
+```toml
+[tray]
+enabled = false
+asked = false
+```
+
+- `asked = false` e lancio interattivo → `adw::AlertDialog` prima della cattura.
+  Testo: se un manager è attivo, "c'è già un clipboard manager, la tray non
+  serve per la copia; la vuoi comunque come lanciatore?" con default No; se non
+  c'è, "senza un clipboard manager l'immagine copiata sparisce alla chiusura; per
+  conservarla Snip Tux deve restare in background con un'icona nella tray" con
+  default Sì.
+- Sì → `enabled = true`, `autostart::enable()`, salvataggio del config, avvio
+  del supervisore, poi cattura.
+- No → `enabled = false`, `asked = true`, salvataggio; nessun processo.
+- `--no-editor` non pone la domanda (è il percorso da script): `asked` resta
+  `false`, la domanda arriva al primo avvio interattivo.
+- `--resident` non pone domande: legge il config.
+
+Con `asked = true` non si chiede più. Il cambio manager ↔ nessun manager non
+cambia `enabled` e non chiede nulla: cambia solo chi possiede la selezione alla
+cattura successiva.
+
+### 3.6 Rimozione dell'hotkey
+
+Tocca: `src/hotkey.rs` (eliminato), `src/lib.rs`, `HotkeyConfig` e la sua
+validazione/merge/test in `src/config.rs`, il blocco in `src/resident.rs`, la riga
+in `src/main.rs::doctor`, `examples/x11_hotkey.rs`, la proba in
+`docker/entrypoint.sh`, `README.md`, `data/config.toml.example`,
+`data/snip-tux.1`, `docs/architecture.md`, `docs/platform-support.md`.
+
+Le chiavi `[hotkey]` già presenti nei config degli utenti restano nel file
+(`toml_edit` non le tocca) e vengono ignorate; `--doctor` lo dice esplicitamente.
+
+## 4. Passi
+
+### F1 — Rimozione dell'hotkey interno
+
+- Eliminare modulo, config, validazione, merge, test, esempio e proba Docker.
+- `resident::supervise` perde il blocco hotkey; se `!config.tray.enabled` esce
+  con un avviso (non c'è più niente da fare).
+- `--doctor` sostituisce la riga hotkey con una nota sulle chiavi ignorate.
+- Aggiornare testi di aiuto, man page e README.
+- Verifica: `./docker/run.sh test` verde, nessun riferimento residuo a
+  `hotkey` fuori da `docs/releases/` e dai piani archiviati.
+
+### F2 — Rilevamento manager e politica effettiva
+
+- `clipboard::manager_available()` con `x11rb`, `None` su display assente.
+- `Policy` e `policy()` puri, con matrice di test completa.
+- Nessun cambio di comportamento visibile: `policy()` non è ancora cablata in
+  `finish()`.
+- Verifica: test unitari headless; `--doctor` stampa manager sì/no e la politica
+  che applicherebbe.
+
+### F3 — Supervisore owner della selezione
+
+- `src/clipboard_owner.rs` con display GDK lazy, `OfferImage`, rilascio su
+  `SelectionClear` (`changed` + `is_local`).
+- Oggetto D-Bus `/Clipboard` esportato da `resident::supervise` solo quando il
+  supervisore gira.
+- Rifiuto esplicito se un manager è presente.
+- Test unitari: parsing della firma, serializzazione del PNG, stato
+  offer/release; niente display nei test normali.
+- Misura provvisoria PSS a riposo e con un PNG 1920×1080.
+
+### F4 — Handoff dal processo di cattura
+
+- `finish()` cabla `policy()`: manager → GDK; owner → PNG + D-Bus; niente →
+  salvataggio.
+- Avvio su richiesta del supervisore con attesa del nome bus (max 2 s).
+- Fallback: GDK + avviso se il D-Bus fallisce.
+- Test: `policy()` integrata nei casi di `finish()` con un fake dell'offerta;
+  nessun test richiede un bus reale.
+
+### F5 — Onboarding, autostart e cambio silenzioso
+
+- `TrayConfig { enabled, asked }`, default `false/false`, merge e test.
+- Dialogo al primo avvio interattivo, scrittura della risposta, autostart
+  attivato solo sul Sì.
+- `--no-editor` salta la domanda; `--resident` non la pone.
+- Il cambio manager non riscrive il config e non mostra nulla.
+- Verifica: test sul config (round-trip, config vecchio senza `asked`), prova
+  manuale del dialogo su X11 1x e 2x.
+
+### F6 — Verifica, misure e documentazione
+
+- `./docker/run.sh test` verde, clippy senza warning.
+- Proba Xvfb sotto `dbus-run-session`: supervisore senza manager, `OfferImage`,
+  un requestor `x11rb` legge `TARGETS` e `image/png`; un PNG oltre il limite di
+  richiesta esercita INCR. Aggiungere l'esempio e la proba a
+  `docker/entrypoint.sh` (niente `xclip`, che l'immagine non ha).
+- Misure PSS/RSS: supervisore a riposo, con PNG in clipboard, dopo
+  `SelectionClear`. Budget: ≤ 20 MB PSS con l'immagine, ritorno al baseline
+  dopo il rilascio.
+- Prova manuale X11 1x e 2x: manager presente (una-tantum, nessun processo),
+  nessun manager + Sì (tray, copia che sopravvive), nessun manager + No
+  (salvataggio), manager installato dopo (cambio silenzioso), manager rimosso
+  dopo (il supervisore torna a possedere).
+- Aggiornare `docs/architecture.md`, `docs/platform-support.md`, README,
+  `data/config.toml.example` e man page.
+- Chiudere il piano e spostarlo in `ai/plans/completed/`.
+
+## 5. Criteri di accettazione
+
+- [ ] Con un clipboard manager attivo: `snip-tux` è one-shot, non lascia
+      processi, la copia sopravvive alla chiusura.
+- [ ] Senza manager e con consenso: il supervisore possiede la selezione, la
+      copia sopravvive, la tray mostra Capture/Quit/Start at login.
+- [ ] Senza manager e senza consenso: nessun processo, nessuna tray, nessuna
+      copia automatica, salvataggio funzionante.
+- [ ] `after_capture.copy` non viene riscritto dall'onboarding.
+- [ ] La domanda compare una sola volta; `--no-editor` non la interrompe; i
+      config esistenti la ricevono al primo avvio dopo l'aggiornamento.
+- [ ] Installare o rimuovere un manager cambia la modalità alla cattura
+      successiva senza domande né riscritture del config.
+- [ ] L'hotkey interno non esiste più: niente `XGrabKey`, niente config,
+      niente proba, documentazione aggiornata.
+- [ ] Il supervisore non inizializza GTK/GL; PSS ≤ 20 MB con un PNG in
+      clipboard e ritorno al baseline dopo il rilascio.
+- [ ] Test headless verdi; clippy warning-free; proba Xvfb del clipboard
+      (incluso INCR) verde.
+- [ ] Nessuna nuova dipendenza, nessun `unsafe` fuori da `src/capture`.
+
+## 6. Rischi e fallback
+
+| Rischio | Fallback |
+|---|---|
+| Aprire un `GdkDisplay` nel supervisore tira dentro GL o molta memoria | misure in F3/F6; se supera il budget, owner con `x11rb` puro (TARGETS/TIMESTAMP/INCR a mano) |
+| L'evento X non arriva al loop GLib e il claim non funziona | verificato dalla proba Xvfb; in caso, sorgente GLib esplicito sul fd di x11rb |
+| Il PNG via D-Bus è lento o supera i limiti del bus | 1920×1080 sta largamente sotto il limite; fallback GDK con avviso |
+| La corsa `set_texture` figlio / claim supervisore | nel ramo owner il figlio non tocca mai GDK |
+| La rimozione dell'hotkey rompe un flusso esistente | documentato nel README e nelle note della release; la scorciatoia del DE è il sostituto |
+| La domanda al primo avvio dopo l'aggiornamento sorprende | una volta sola, con default sicuro e testo esplicito |
+| L'utente chiude il supervisore e perde la copia | documentato: Quit rilascia la selezione, come chiudere un clipboard manager |
+| Restano i 2–10 s di chiusura quando c'è un manager | fuori da questa fase; offrire solo `image/png` è il candidato già annotato in S4 |
+
+## 7. Verifica
+
+- `./docker/run.sh test` prima di ogni commit di codice; clippy warning-free.
+- Nuova proba in `cmd_test_x11`, con `dbus-run-session` e un requestor
+  `x11rb`; nessuna dipendenza da `xclip`.
+- Prova manuale X11 1x e 2x, con e senza manager, con manager installato e poi
+  rimosso, e con `--no-editor`.
+- Nessun test richiede un compositor reale o input umano.
+
+## 8. Documentazione
+
+- `README.md`: via l'hotkey; cattura da scorciatoia del DE; la tray è opt-in e
+  serve alla clipboard; le tre righe della tabella di §1.
+- `data/config.toml.example`: `[tray] enabled/asked` con commento, via
+  `[hotkey]`.
+- `data/snip-tux.1`: `--resident` descritto come owner della selezione e tray,
+  non più come hotkey.
+- `docs/architecture.md`: supervisore, clipboard, owner GDK, memoria, moduli.
+- `docs/platform-support.md`: la regola X11 e il rinvio a G8 per Wayland.
