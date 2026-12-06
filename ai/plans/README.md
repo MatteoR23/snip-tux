@@ -78,5 +78,5 @@ with code still runs the whole suite.
 The `## Stato avanzamento` block is mandatory and comes first, before the
 metadata bullets. Its shape and rules are in `AGENTS.md`.
 
-The current plan is [2026-11-30_0147_fase-1-mvp-x11.md](2026-11-30_0147_fase-1-mvp-x11.md).
+The current plan is [2026-12-07_0054_wayland-gnome-kde.md](2026-12-07_0054_wayland-gnome-kde.md).
 Closed plans live in [`completed/`](completed/).

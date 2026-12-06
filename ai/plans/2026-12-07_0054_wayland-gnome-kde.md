@@ -1,0 +1,311 @@
+# Wayland: GNOME e KDE, due harness separati
+
+## Stato avanzamento
+
+- Stato: pronto
+- Avanzamento: 0/7 passi (0%)
+- Ultimo aggiornamento: 2026-12-07 0054
+- In corso: —
+- Bloccato da: —
+- Prossima azione: W1 — harness GNOME Wayland
+
+| Passo | Stato |
+|---|---|
+| W1 — Harness GNOME Wayland | da fare |
+| W2 — Harness KDE Wayland | da fare |
+| W3 — Overlay Wayland | da fare |
+| W4 — Backend, feature e packaging | da fare |
+| W5 — Clipboard Wayland su KDE | da fare |
+| W6 — Matrice e debito GNOME Xorg | da fare |
+| W7 — Documentazione e chiusura | da fare |
+
+- Data: 2026-12-07
+- Timebox: 4 sessioni
+- Fase precedente: `2026-12-07_0027_clipboard-owner-tray-opt-in.md` (chiusa)
+- Fase successiva: release 0.3; il piano lab `2026-12-05_0039_lab-wayland.md`
+  resta per le sessioni reali su VM
+
+## 1. Obiettivo
+
+Portare Snip Tux su Wayland con parità di *selezione* rispetto a X11:
+rettangolo, fullscreen e freeform su una cattura congelata, con overlay,
+editor e salvataggio. Due desktop, due harness:
+
+| Desktop | Percorso | Overlay | Clipboard dopo la chiusura |
+|---|---|---|---|
+| GNOME Wayland | portale `Screenshot` | `xdg_toplevel` fullscreen per output | solo a editor aperto |
+| KDE Wayland | portale `Screenshot` (`xdg-desktop-portal-kde`) | `gtk4-layer-shell` per output | keeper con tray, con consenso |
+
+Questo piano **sostituisce** `2026-12-01_0031_gnome-support.md`, rimosso in
+questo stesso commit. I passi G1–G4 del vecchio piano sono fatti e restano
+validi; G5–G9 sono assorbiti qui. La decisione di allargare il perimetro a KDE
+e di usare container separati è dell'autore (2026-12-07).
+
+Cosa non promette questo piano:
+
+- **modalità finestra su Wayland**: GNOME non espone un'enumerazione delle
+  finestre e il portale v3 `target` non è implementato; KDE richiede un picker
+  nativo. La finestra si seleziona a mano nel rettangolo, come in una cattura
+  qualsiasi. Il limite va documentato, non nascosto.
+- **selezione che attraversa due monitor**: su Wayland una superficie non
+  riceve un drag che esce da sé. Ogni output ha il suo overlay e la selezione
+  resta confinata all'output di partenza.
+- **hotkey interno**: rimosso nella fase precedente; la scorciatoia la imposta
+  il desktop.
+- **tray su GNOME**: senza estensione AppIndicator non è visibile, quindi non
+  c'è keeper e la copia vive quanto l'app.
+
+## 2. Eredità del piano GNOME eliminato
+
+| Passo | Stato | Cosa resta in questo piano |
+|---|---|---|
+| G1 — Matrice GNOME Xorg | fatto | `docker/gnome` (Xvfb + Mutter): `fullscreen`, `rect`, `window` PASS con decorazione server-side. Restano manuali 2x, due monitor, rotazione, Shell con pannello |
+| G2 — Fix Xorg sotto Mutter | da fare | debito raccolto in W6: 2x, due monitor, rotazione, posizione dell'editor |
+| G3 — Refactor host overlay | fatto | `overlay::canvas` puro; `overlay::place::Placement`; manca `place/fullscreen` (W3) |
+| G4 — Sorgente pixel dal portale | fatto | `capture::portal` dietro feature `portal`, 15 unit test; feature fuori dal default fino a W4 |
+| G5 — Overlay su Wayland | da fare | W3 |
+| G6 — Rilevamento e regole | da fare | W4 |
+| G7 — Test e matrice | da fare | W1, W2, W6 |
+| G8 — Clipboard e residente Wayland | da fare | W5 |
+| G9 — Chiusura | da fare | W7 |
+
+Dal vecchio piano restano valide queste decisioni:
+
+- l'overlay non è un'estensione di GNOME Shell e non dipende da Mutter;
+- la cattura avviene **prima** di mostrare la finestra;
+- lo pseudo-output del portale è un frame unico con scala ricavata dall'immagine
+  (0.5–4.0), non dal monitor primario di GDK;
+- il portale risponde con `interactive: false` e `modal: true`, con
+  sottoscrizione a `Response` prima della chiamata.
+
+## 3. Decisioni
+
+| Tema | Decisione | Motivo |
+|---|---|---|
+| Sorgente pixel GNOME | portale `org.freedesktop.portal.Screenshot` | unico percorso senza estensione Shell; già implementato in G4 |
+| Sorgente pixel KDE | portale `Screenshot` (`xdg-desktop-portal-kde`); KWin `ScreenShot2` rinviato | una sola sorgente da testare e documentare; KWin nativo è un'ottimizzazione, non un requisito di supporto |
+| Overlay GNOME | una `xdg_toplevel` fullscreen per output | niente layer-shell su GNOME; una finestra non può coprire più output |
+| Overlay KDE | `gtk4-layer-shell` per output, layer `overlay` | KWin lo supporta; sta sopra i pannelli e non viene ridimensionato |
+| Selezione | confinata all'output di partenza | su Wayland il drag non esce dalla superficie che lo possiede |
+| Modalità finestra | non disponibile su Wayland | nessuna enumerazione portabile; documentato |
+| Backend | `x11` se `DISPLAY` è raggiungibile, altrimenti Wayland + portale | un solo binario, scelta a runtime; X11 resta il default della sessione Xorg |
+| Feature di release | `x11`, `wayland`, `portal` nei default | il pacchetto deve funzionare su X11, GNOME Wayland e KDE Wayland |
+| Clipboard GNOME | nessun keeper; copia solo con l'app aperta | senza tray visibile un processo di background sarebbe invisibile, contro la filosofia della fase precedente |
+| Clipboard KDE | keeper con owner `wayland-client`, attivo solo con `[tray].enabled` | Plasma mostra la SNI; la tray è l'handle del processo |
+| Tray | GNOME: non disponibile; KDE: SNI come su X11 | nessuna estensione Shell, come da regola |
+| Autostart | solo su KDE Wayland, quando il keeper è attivo | su GNOME non c'è keeper da avviare |
+| Test | due container separati, fuori dal `test` di default | pesanti; girano con `run.sh` dedicati e in CI dedicata |
+
+## 4. Architettura
+
+### 4.1 Selezione del backend
+
+`main.rs` non rifiuta più GNOME Wayland. Ordine:
+
+1. se `DISPLAY` è presente e l'X server risponde: backend `x11` (invariato);
+2. altrimenti, se il bus di sessione offre `org.freedesktop.portal.Desktop`
+   con `Screenshot`: backend `portal`;
+3. altrimenti: messaggio azionabile ed exit 3, con il motivo (nessun display,
+   nessun portale, permesso negato).
+
+`--doctor` riporta sessione, backend scelto, presenza del portale e, su KDE, la
+SNI. `AGENTS.md` aggiorna la regola: GNOME Wayland supportato via portale, exit
+3 solo quando il portale manca o nega il permesso.
+
+### 4.2 Overlay
+
+`overlay::place::fullscreen` (GNOME): finestra `xdg_toplevel` fullscreen, una per
+output, con la porzione di cattura dell'output. `overlay::place::layer_shell`
+(KDE): `gtk4-layer-shell` con anchor su tutti i bordi, `keyboard_mode` esclusivo,
+layer `overlay`, una finestra per output.
+
+Il canvas continua a disegnare una porzione di desktop; il contratto `Placement`
+resta quello di G3. La barra modalità segue l'output sotto il puntatore. Il
+confirm restituisce un rettangolo in coordinate desktop; la composizione usa il
+frame del portale con `display::plan_export`.
+
+Per rendere il percorso verificabile senza un puntatore reale, il canvas accetta
+una selezione di test da variabile d'ambiente (`SNIP_TUX_TEST_SELECTION`), usata
+solo dagli harness: il resto del flusso (composizione, salvataggio, editor) è
+quello vero.
+
+### 4.3 Clipboard
+
+Su Wayland non esiste `SAVE_TARGETS` e il backend Wayland di GDK non implementa
+`store_async`: la selezione vive nel client che la offre. La politica della fase
+precedente resta la stessa, cambia chi possiede la selezione:
+
+- **GNOME**: nessun keeper. `[tray].enabled` viene forzato a `false` e la
+  domanda iniziale non compare; `after_capture.copy` funziona solo a editor
+  aperto, il salvataggio resta. `--doctor` lo dice.
+- **KDE**: il supervisore apre una connessione `wayland-client`, crea un
+  `wl_data_source` con `image/png`, gestisce `send` scrivendo il PNG sul fd e
+  resta owner finché un altro client prende la selezione. La tray SNI è
+  l'handle; l'autostart `--resident` funziona come su X11. Senza consenso:
+  nessun processo, copia solo a editor aperto.
+- Il modulo `clipboard_owner` si divide per backend: `x11.rs` (esistente) e
+  `wayland.rs` (nuovo), con lo stesso contratto `OfferImage(s path)`.
+
+### 4.4 Container
+
+| Harness | Base | Compositor | Cosa prova |
+|---|---|---|---|
+| `docker/gnome-wayland` | Debian 13, stesso digest del rilascio | `gnome-shell --nested --wayland` dentro Xvfb, `xdg-desktop-portal-gnome` | avvio sessione, backend, overlay per output, composizione, clipboard a editor aperto |
+| `docker/kde-wayland` | Debian 13 | `kwin_wayland --virtual`, `xdg-desktop-portal-kde` | avvio sessione, backend, layer-shell, tray, keeper, clipboard dopo la chiusura |
+
+Entrambi hanno un `run.sh` che costruisce il binario release con l'immagine
+ufficiale e stampa `PASS`/`FAIL`. Non entrano in `./docker/run.sh test`: sono
+harness pesanti, come `docker/gnome`.
+
+Il portale vero su GNOME mostra una richiesta di permesso: il harness
+pre-carica il permesso nello store del portale quando possibile e, per i test
+che non devono dipendere dal dialogo, usa un **portale finto** su D-Bus che
+restituisce un PNG noto. Il dialogo vero resta una prova manuale in W6.
+
+## 5. Passi
+
+### W1 — Harness GNOME Wayland
+
+- `docker/gnome-wayland/Dockerfile`: Debian 13 con lo stesso digest del
+  rilascio, più `gnome-shell`, `mutter`, `xdg-desktop-portal`,
+  `xdg-desktop-portal-gnome`, `xvfb`, `dbus-x11`, `xdotool`, runtime GTK.
+- `session.sh`: Xvfb, bus privato, `gnome-shell --nested --wayland`, attesa del
+  socket Wayland, `WAYLAND_DISPLAY`, `XDG_SESSION_TYPE=wayland`,
+  `XDG_CURRENT_DESKTOP=GNOME`; avvio del portale.
+- `run.sh`: costruisce il binario release, monta `out/`, esegue gli scenari.
+- Prima prova: `snip-tux --doctor` dentro la sessione deve riportare backend
+  portale e nessun exit 3; lo screenshot del compositore (`org.gnome.Shell`
+  Screenshot) deve mostrare la finestra mappata.
+- Portale finto: servizio `Screenshot` minimale, per i test che non possono
+  approvare il dialogo.
+
+**Esito atteso:** sessione GNOME Wayland riproducibile e `doctor` corretto.
+
+### W2 — Harness KDE Wayland
+
+- `docker/kde-wayland/Dockerfile`: Debian 13 con `kwin-wayland`, Plasma
+  (`plasma-workspace`), `xdg-desktop-portal-kde`, `dbus-x11`, runtime GTK.
+- `session.sh`: `kwin_wayland --virtual --width 1280 --height 720`, bus privato,
+  `WAYLAND_DISPLAY`, `XDG_CURRENT_DESKTOP=KDE`; avvio del portale.
+- `run.sh` e prima prova come W1, con screenshot via KWin `ScreenShot2`.
+
+**Esito atteso:** sessione KDE Wayland riproducibile e `doctor` corretto.
+
+### W3 — Overlay Wayland
+
+- `overlay/place/fullscreen.rs` (GNOME) e `overlay/place/layer_shell.rs` (KDE).
+- Una superficie per output, con la porzione di cattura dell'output; il
+  rettangolo resta confinato all'output di partenza.
+- `SNIP_TUX_TEST_SELECTION` per gli harness; nessun effetto senza la variabile.
+- Esc, barra modalità, crosshair, freeform: stesso `overlay::canvas`.
+- Composizione dal frame del portale con `display::plan_export`.
+
+**Esito atteso:** rettangolo e fullscreen nei due harness, pixel attesi;
+`./docker/run.sh test` resta verde.
+
+### W4 — Backend, feature e packaging
+
+- `main.rs`: rilevamento X11 → portale → errore; via l'exit 3 per GNOME
+  Wayland; messaggi con il motivo.
+- Feature `x11`, `wayland`, `portal` nei default; `cargo build --release` le
+  include.
+- Packaging: dipendenze runtime Wayland nel `.deb`, nel tarball e nel PKGBUILD;
+  il pacchetto non deve richiedere GTK più nuovo del floor.
+- `AGENTS.md`, `docs/architecture.md`, `docs/platform-support.md`: matrice e
+  regola aggiornate.
+- Verifica: sessione X11 invariata; `--doctor` sui tre backend.
+
+**Esito atteso:** un binario per tutte le sessioni, pacchetti coerenti.
+
+### W5 — Clipboard Wayland su KDE
+
+- `clipboard_owner/wayland.rs`: connessione `wayland-client`, `wl_data_source`
+  con `image/png`, `send` sul fd, rilascio su `cancelled` e quando un altro
+  client prende la selezione.
+- Il supervisore usa il backend giusto: `x11` su X11, `wayland` su KDE.
+- `[tray].enabled` resta l'unico consenso; su GNOME è forzato a `false` e la
+  domanda non compare.
+- Autostart su KDE; `--doctor` dice chi possiede la selezione.
+- Se l'owner Wayland non entra nella fase, fallback dichiarato: copia solo a
+  editor aperto, con il motivo registrato qui.
+
+**Esito atteso:** su KDE la copia sopravvive alla chiusura con consenso; senza
+consenso nessun processo; su GNOME il limite è documentato.
+
+### W6 — Matrice e debito GNOME Xorg
+
+- GNOME Xorg (container esistente): chiudere i punti di G2 rimasti — 2x, due
+  monitor, rotazione, posizione dell'editor — o registrarli come accettati.
+- GNOME Wayland: 1x e 2x, due monitor (selezione confinata), rotazione,
+  permesso concesso/negato, URI scaduto.
+- KDE Wayland: 1x e 2x, due monitor, layer-shell sopra il pannello, tray e
+  keeper, autostart.
+- Modalità finestra: verificare il messaggio "non disponibile" su entrambi.
+- Misure PSS: editor Wayland, keeper KDE, X11 invariato.
+
+**Esito atteso:** matrice compilata con esiti veri, limiti espliciti.
+
+### W7 — Documentazione e chiusura
+
+- README, `docs/platform-support.md`, `docs/architecture.md`, man page, config
+  di esempio se cambia qualcosa.
+- `AGENTS.md`: la regola su GNOME Wayland diventa quella nuova.
+- Nota di release per 0.3 (se la release è in questa fase) o rimando.
+- `./docker/run.sh test` verde, clippy warning-free, harness PASS.
+- Chiudere il piano e spostarlo in `ai/plans/completed/`.
+
+## 6. Criteri di accettazione
+
+- [ ] GNOME Wayland: rettangolo, fullscreen e freeform dal portale, overlay
+      fullscreen per output, Esc, salvataggio; copia solo a editor aperto.
+- [ ] KDE Wayland: rettangolo, fullscreen e freeform, overlay layer-shell per
+      output, tray e keeper con consenso, copia che sopravvive, autostart.
+- [ ] Su GNOME Wayland non compare la domanda sulla tray e non parte nessun
+      processo di background.
+- [ ] Rilevamento: nessun exit 3 su GNOME/KDE Wayland con portale funzionante;
+      exit 3 con motivo quando il portale manca o nega.
+- [ ] X11 invariato: suite X11 verde, misure PSS del supervisore invariate.
+- [ ] Due harness separati con `run.sh` e `PASS`/`FAIL`; non entrano nel
+      `test` di default.
+- [ ] Packaging con `x11`, `wayland`, `portal` nei default e dipendenze runtime
+      corrette su Debian 13.
+- [ ] Modalità finestra e selezione multi-monitor dichiarate come limiti, non
+      come funzione.
+- [ ] Test headless verdi; clippy warning-free; nessun `unsafe` fuori da
+      `src/capture`.
+- [ ] Il vecchio piano GNOME è rimosso e il debito G2 è registrato in W6.
+
+## 7. Rischi e fallback
+
+| Rischio | Fallback |
+|---|---|
+| Il dialogo di permesso del portale GNOME non è automatizzabile | portale finto per i test dei pixel; dialogo vero in prova manuale W6 |
+| `gnome-shell --nested --wayland` non parte nel container | `mutter --headless` + `gnome-shell --headless`; se nessuno dei due, harness GNOME su VM del piano lab |
+| `kwin_wayland --virtual` cambia flag tra versioni | pin a Plasma 6.3 di Debian 13; fallback al portale |
+| `gtk4-layer-shell` non funziona su KWin 6.3 | overlay fullscreen a finestra singola per output; limite registrato |
+| Wayland non ha un enumeratore di finestre | modalità finestra dichiarata non disponibile |
+| L'owner Wayland della clipboard non entra nella fase | copia solo a editor aperto su KDE e GNOME, documentato; owner in una fase successiva |
+| La selezione multi-monitor non attraversa gli output | limite documentato; una selezione per output |
+| Le feature di default gonfiano binario e dipendenze | misurare taglia e PSS; se serve, feature `wayland` attivata dal pacchetto, non dal default |
+| La rimozione del piano GNOME perde storia | §2 conserva G1–G4 e il debito G2 |
+
+## 8. Verifica
+
+- `./docker/run.sh test` per ogni commit di codice: fmt, clippy, test headless,
+  proba X11 e clipboard X11.
+- `./docker/gnome-wayland/run.sh` e `./docker/kde-wayland/run.sh` prima di
+  chiudere W1, W2, W3, W5, W6.
+- Prova manuale su VM reali (`lab-trixie`, `lab-forky`) per 2x, due monitor,
+  rotazione e dialoghi di permesso; esiti nel piano.
+- Nessun test richiede un compositor reale dentro `cargo test`.
+
+## 9. Documentazione
+
+- `AGENTS.md`: regola GNOME/KDE Wayland.
+- `docs/platform-support.md`: matrice GNOME/KDE, limiti (finestra,
+  multi-monitor, tray GNOME, clipboard GNOME).
+- `docs/architecture.md`: `PixelSource` portale, `Placement` fullscreen e
+  layer-shell, owner Wayland, harness.
+- `README.md`: descrizione del supporto Wayland e delle due modalità clipboard.
+- `data/snip-tux.1`: se cambia il comportamento di `--resident` o del
+  rilevamento.

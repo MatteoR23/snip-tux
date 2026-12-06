@@ -1,8 +1,8 @@
 # GNOME X11 session (test harness)
 
 Disposable container with Xvfb + Mutter, used to check the application under a
-real X11 window manager for the GNOME support plan
-(`ai/plans/2026-12-01_0031_gnome-support.md`).
+real X11 window manager for the GNOME matrix
+(`ai/plans/2026-12-07_0054_wayland-gnome-kde.md`, W6).
 
 **It is not the release environment.** Releases are built and tested with the
 published image described in `../README.md`; this container only adds a desktop
