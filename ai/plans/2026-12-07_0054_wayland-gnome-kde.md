@@ -2,18 +2,18 @@
 
 ## Stato avanzamento
 
-- Stato: pronto
-- Avanzamento: 0/7 passi (0%)
-- Ultimo aggiornamento: 2026-12-07 0054
-- In corso: —
+- Stato: in corso
+- Avanzamento: 2/7 passi (29%)
+- Ultimo aggiornamento: 2026-12-07 0105
+- In corso: W3 — overlay Wayland
 - Bloccato da: —
-- Prossima azione: W1 — harness GNOME Wayland
+- Prossima azione: W3 — placement fullscreen (GNOME) e layer-shell (KDE)
 
 | Passo | Stato |
 |---|---|
-| W1 — Harness GNOME Wayland | da fare |
-| W2 — Harness KDE Wayland | da fare |
-| W3 — Overlay Wayland | da fare |
+| W1 — Harness GNOME Wayland | fatto |
+| W2 — Harness KDE Wayland | fatto |
+| W3 — Overlay Wayland | in corso |
 | W4 — Backend, feature e packaging | da fare |
 | W5 — Clipboard Wayland su KDE | da fare |
 | W6 — Matrice e debito GNOME Xorg | da fare |
@@ -150,7 +150,7 @@ precedente resta la stessa, cambia chi possiede la selezione:
 
 | Harness | Base | Compositor | Cosa prova |
 |---|---|---|---|
-| `docker/gnome-wayland` | Debian 13, stesso digest del rilascio | `gnome-shell --nested --wayland` dentro Xvfb, `xdg-desktop-portal-gnome` | avvio sessione, backend, overlay per output, composizione, clipboard a editor aperto |
+| `docker/gnome-wayland` | Debian 13, stesso digest del rilascio | `mutter --headless --no-x11` con un monitor virtuale | avvio sessione, backend, overlay per output, composizione, clipboard a editor aperto |
 | `docker/kde-wayland` | Debian 13 | `kwin_wayland --virtual`, `xdg-desktop-portal-kde` | avvio sessione, backend, layer-shell, tray, keeper, clipboard dopo la chiusura |
 
 Entrambi hanno un `run.sh` che costruisce il binario release con l'immagine
@@ -162,34 +162,53 @@ pre-carica il permesso nello store del portale quando possibile e, per i test
 che non devono dipendere dal dialogo, usa un **portale finto** su D-Bus che
 restituisce un PNG noto. Il dialogo vero resta una prova manuale in W6.
 
+**Deviazione W1.** `gnome-shell --nested --wayland` non parte in un container
+senza `systemd-logind`: il proxy del login manager lancia un'eccezione e la
+Shell esce. Il harness usa quindi `mutter --headless --no-x11`, lo stesso
+compositor su cui gira la Shell, con un monitor virtuale. Il backend GNOME del
+portale richiede `org.gnome.Shell` e non è quindi disponibile qui: i test dei
+pixel usano il portale finto, e il portale vero con il dialogo resta una prova
+su VM in W6.
+
 ## 5. Passi
 
 ### W1 — Harness GNOME Wayland
 
 - `docker/gnome-wayland/Dockerfile`: Debian 13 con lo stesso digest del
-  rilascio, più `gnome-shell`, `mutter`, `xdg-desktop-portal`,
-  `xdg-desktop-portal-gnome`, `xvfb`, `dbus-x11`, `xdotool`, runtime GTK.
-- `session.sh`: Xvfb, bus privato, `gnome-shell --nested --wayland`, attesa del
-  socket Wayland, `WAYLAND_DISPLAY`, `XDG_SESSION_TYPE=wayland`,
-  `XDG_CURRENT_DESKTOP=GNOME`; avvio del portale.
-- `run.sh`: costruisce il binario release, monta `out/`, esegue gli scenari.
-- Prima prova: `snip-tux --doctor` dentro la sessione deve riportare backend
-  portale e nessun exit 3; lo screenshot del compositore (`org.gnome.Shell`
-  Screenshot) deve mostrare la finestra mappata.
-- Portale finto: servizio `Screenshot` minimale, per i test che non possono
-  approvare il dialogo.
+  rilascio, più Mutter, `xdg-desktop-portal` (per il portale finto e i test
+  futuri), `dbus-x11`, runtime GTK.
+- `session.sh`: bus privato e `mutter --headless --no-x11 --virtual-monitor
+  1280x720`; attesa del socket Wayland, `WAYLAND_DISPLAY`,
+  `XDG_SESSION_TYPE=wayland`, `XDG_CURRENT_DESKTOP=GNOME`.
+- `run.sh`: costruisce il binario release, monta `out/`, esegue gli scenari,
+  usa l'uid host se l'immagine ha una voce in `/etc/passwd`, altrimenti root.
+- Prima prova: la sessione espone il socket, Mutter resta vivo, `--doctor`
+  vede `wayland_display: present`. L'exit 3 resta atteso fino a W4.
 
-**Esito atteso:** sessione GNOME Wayland riproducibile e `doctor` corretto.
+**Esito.** Mutter headless parte con "surfaceless renderer without GPU" e un
+monitor virtuale; la sessione stampa `PASS Wayland socket`, `PASS Mutter is
+running`, `PASS --doctor sees Wayland (exit 3)`. `gnome-shell --nested` è stato
+scartato: senza `systemd-logind` il proxy del login manager lancia e la Shell
+esce; il portale GNOME vero richiede la Shell, quindi qui si usa Mutter e il
+portale finto (W3/W4), con il dialogo vero rimandato alle VM (W6).
 
 ### W2 — Harness KDE Wayland
 
-- `docker/kde-wayland/Dockerfile`: Debian 13 con `kwin-wayland`, Plasma
-  (`plasma-workspace`), `xdg-desktop-portal-kde`, `dbus-x11`, runtime GTK.
+- `docker/kde-wayland/Dockerfile`: Debian 13 con `kwin-wayland`,
+  `xdg-desktop-portal-kde`, `dbus-x11`, runtime GTK.
 - `session.sh`: `kwin_wayland --virtual --width 1280 --height 720`, bus privato,
-  `WAYLAND_DISPLAY`, `XDG_CURRENT_DESKTOP=KDE`; avvio del portale.
-- `run.sh` e prima prova come W1, con screenshot via KWin `ScreenShot2`.
+  `WAYLAND_DISPLAY`, `XDG_CURRENT_DESKTOP=KDE`.
+- `run.sh`: come W1, più `--cap-add SYS_NICE` (KWin è installato con
+  `cap_sys_nice=ep` e senza la capability l'exec fallisce con EPERM).
+- Prima prova: socket Wayland, `org.kde.KWin` sul bus, portale sul bus,
+  `--doctor` vede Wayland.
 
-**Esito atteso:** sessione KDE Wayland riproducibile e `doctor` corretto.
+**Esito.** Con `--cap-add SYS_NICE` KWin parte, espone `wayland-0`, si registra
+su D-Bus e il portale è attivo. La sessione stampa `PASS Wayland socket`,
+`PASS org.kde.KWin is on the bus`, `PASS xdg-desktop-portal is on the bus`,
+`PASS --doctor sees Wayland (exit 0)`. L'exit 0 è il comportamento attuale:
+`is_gnome_wayland()` non riconosce KDE; W4 corregge il rilevamento. Il container
+gira come root quando l'immagine non ha una voce per l'uid host.
 
 ### W3 — Overlay Wayland
 
@@ -280,7 +299,7 @@ consenso nessun processo; su GNOME il limite è documentato.
 | Rischio | Fallback |
 |---|---|
 | Il dialogo di permesso del portale GNOME non è automatizzabile | portale finto per i test dei pixel; dialogo vero in prova manuale W6 |
-| `gnome-shell --nested --wayland` non parte nel container | `mutter --headless` + `gnome-shell --headless`; se nessuno dei due, harness GNOME su VM del piano lab |
+| `gnome-shell --nested --wayland` non parte nel container | verificato: richiede logind; si usa `mutter --headless` e il portale finto, con il portale vero su VM |
 | `kwin_wayland --virtual` cambia flag tra versioni | pin a Plasma 6.3 di Debian 13; fallback al portale |
 | `gtk4-layer-shell` non funziona su KWin 6.3 | overlay fullscreen a finestra singola per output; limite registrato |
 | Wayland non ha un enumeratore di finestre | modalità finestra dichiarata non disponibile |
