@@ -3,8 +3,9 @@
 A lightweight, native Linux screenshot tool inspired by the Windows 11 Snipping Tool.
 Written in Rust with GTK4 and libadwaita.
 
-> **Status: early development.** 0.2 is the second X11 release: OCR and the
-> tray icon are in. Wayland is next.
+> **Status: early development.** 0.2 is the X11 release. 0.3 adds GNOME and KDE
+> Wayland through the desktop portal; the real-session matrix is still being
+> verified.
 
 ## Why
 
@@ -18,21 +19,29 @@ binary and no Electron, Qt, or Python runtime.
 
 | Environment | Status |
 |---|---|
-| X11 (XFCE, KDE X11, i3, GNOME Xorg, ...) | Supported (0.2) |
-| KDE Plasma 6 Wayland (native package) | Planned after 0.2 |
-| wlroots / niri (sway, Hyprland, labwc, river, wayfire) | Planned after 0.2 |
-| Flatpak on KDE / wlroots | Planned (rectangle and fullscreen only) |
-| GNOME Wayland | **Not supported** |
+| X11 (XFCE, KDE X11, i3, GNOME Xorg, ...) | Supported |
+| GNOME Wayland | Supported (0.3, in verification): portal + fullscreen overlay |
+| KDE Plasma 6 Wayland | Supported (0.3, in verification): portal + layer-shell |
+| wlroots / niri (sway, Hyprland, labwc, river, wayfire) | Layer-shell where supported, else fullscreen overlay (0.3, in verification) |
+| Flatpak on KDE / wlroots | Planned (portal + rectangle/fullscreen) |
 | Other Wayland without layer-shell | Degraded (fullscreen + editor crop) |
 
-GNOME Wayland is excluded because the shell does not allow third-party
-applications to capture the screen and draw an overlay. The application detects
-this environment and exits with a clear message and exit code `3` instead of
-silently failing. See [docs/platform-support.md](docs/platform-support.md).
+GNOME and KDE Wayland capture through the desktop portal and draw the overlay
+themselves: a fullscreen window on GNOME, a layer-shell surface on KDE. No
+Shell extension is used. Window mode and a selection spanning two monitors are
+not available on Wayland; see [docs/platform-support.md](docs/platform-support.md).
+The container harnesses exercise the path; the real-session matrix (2x, multiple
+monitors, the portal permission dialog and the GNOME Shell) is being verified on
+the lab VMs.
 
 ## Features in 0.2
 
 - Rectangle, window, fullscreen, and freeform capture on X11
+- Wayland (0.3, in verification): rectangle, fullscreen and freeform on GNOME
+  (fullscreen overlay) and KDE (layer-shell), pixels from the desktop portal
+- On KDE Wayland the background supervisor can keep the copied image through
+  `wlr-data-control`; on GNOME the copy lives while the application is open
+- Window mode and a selection across two monitors are not available on Wayland
 - Multi-monitor virtual desktop, including mixed DPI and rotated outputs
 - Frozen-screen overlay with crosshair, size label, and a floating mode bar
 - Capture delay (3 / 5 / 10 seconds)
@@ -42,10 +51,10 @@ silently failing. See [docs/platform-support.md](docs/platform-support.md).
   highlighter and rectangle/ellipse outlines with colour, width and pattern,
   eraser, ruler, undo/redo
 - OCR from the editor, copied straight to the clipboard
-- StatusNotifierItem tray icon on X11, opt-in at first launch: it is the handle
-  of the background process that keeps the copy when no clipboard manager is
-  running. It never initializes GTK; bind a shortcut in your desktop to
-  `snip-tux`
+- StatusNotifierItem tray icon on X11 and KDE Wayland, opt-in at first launch:
+  it is the handle of the background process that keeps the copy when no
+  clipboard manager is running. It never initializes GTK; bind a shortcut in
+  your desktop to `snip-tux`
 - `--resident` starts the tray supervisor; every capture is a separate process
   that exits when the editor closes. `--no-resident` is accepted for
   compatibility with scripts
@@ -56,7 +65,9 @@ silently failing. See [docs/platform-support.md](docs/platform-support.md).
 - `config.toml` in `~/.config/snip-tux/` (no GSettings, no dconf)
 - CLI flags for scripting and desktop shortcuts
 
-Wayland backends are the next phase.
+Wayland window mode, multi-monitor selection and the GNOME Shell portal dialog
+are the remaining limits; the harnesses in `docker/gnome-wayland` and
+`docker/kde-wayland` cover the automated path.
 
 ## Requirements
 

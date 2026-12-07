@@ -5,31 +5,25 @@
 | Environment | Capture | Overlay | Window mode | Status |
 |---|---|---|---|---|
 | X11: XFCE, KDE X11, i3, GNOME Xorg, ... | `XGetImage` + XShm | full-desktop canvas | EWMH | supported since 0.1 |
-| KDE Plasma 6 Wayland, native package | KWin `ScreenShot2` | layer-shell | KWin `queryWindowInfo` + `CaptureWindow` | after 0.2 |
-| wlroots: sway, Hyprland, labwc, river, wayfire; niri | `ext-image-copy-capture` / `wlr-screencopy` | layer-shell | IPC where available, else rectangle | after 0.2 |
-| Flatpak on KDE / wlroots | portal screenshot | layer-shell | not available (sandbox) | after 0.2 |
-| Other Wayland without layer-shell | portal screenshot | none | none | degraded: fullscreen + editor crop |
-| **GNOME Wayland** | blocked | blocked | blocked | **unsupported, exit 3** |
+| GNOME Wayland | portal screenshot | fullscreen toplevel per output | rectangle only | 0.3, in verification |
+| KDE Plasma 6 Wayland | portal screenshot (KWin backend) | layer-shell per output | rectangle only | 0.3, in verification |
+| wlroots: sway, Hyprland, labwc, river, wayfire; niri | portal screenshot | layer-shell where supported, else fullscreen | rectangle only | 0.3, in verification |
+| Flatpak on KDE / wlroots | portal screenshot | layer-shell / fullscreen | not available (sandbox) | planned |
+| Other Wayland | portal screenshot | fullscreen | rectangle only | degraded |
 | GNOME Xorg | `XGetImage` | full-desktop canvas | EWMH | works via the X11 backend |
 
-## Why GNOME Wayland is unsupported
+## Why the portal, not a Shell extension
 
-GNOME Shell restricts `org.gnome.Shell.Screenshot` to the portal backend and its
-own settings daemon; third-party applications are rejected. It also does not
-implement the layer-shell protocol, so an application cannot draw a full-screen
-selection overlay above other windows.
+On GNOME Wayland a third-party application cannot read the framebuffer. The
+Screenshot portal returns a frozen PNG of the desktop, and the selection canvas
+is our own fullscreen toplevel over that frozen image; no Shell extension is
+needed and nothing is drawn above a live desktop. KDE uses the same portal and
+a layer-shell surface, so the selection sits above panels and windows.
 
-The only ways to get the Windows-style workflow on GNOME Wayland would be:
-
-1. delegate the selection to the GNOME Shell UI through the portal, losing our
-   overlay and our capture modes; or
-2. ship a GNOME Shell extension, with per-version maintenance.
-
-Both are out of scope. Snip Tux detects GNOME Wayland and exits with a clear
-message and exit code `3`. GNOME on X11 is supported by the X11 backend.
-
-Detection uses `XDG_SESSION_TYPE`/`WAYLAND_DISPLAY` plus
-`XDG_CURRENT_DESKTOP`/`XDG_SESSION_DESKTOP`; it is covered by a unit test.
+The limits are real: the portal can show a permission dialog on the first
+capture; a fullscreen toplevel covers one output; and window mode needs a
+portable window enumeration that neither GNOME nor the portal exposes. When
+neither X11 nor the portal is available the binary exits 3 with the reason.
 
 ## Known limitations
 
@@ -48,14 +42,20 @@ Detection uses `XDG_SESSION_TYPE`/`WAYLAND_DISPLAY` plus
   supervisor the first launch offers to enable: it owns the selection itself and
   serves `image/png`, with INCR for large images. If the user declines, the
   automatic copy is skipped and the capture is save-only; the editor's Copy
-  button still works while the window is open. On Wayland there is no
-  `SAVE_TARGETS` and the owner is X11-only; the GNOME plan (G8) covers it.
+  button still works while the window is open.
+- **Clipboard on Wayland**: there is no `SAVE_TARGETS` and GDK does not store
+  the selection on exit. On KDE the supervisor owns the selection with
+  `wlr-data-control` when the tray is enabled; on GNOME the copy lives while the
+  application is open. `--doctor` reports the backend and the policy.
 - **Resident model**: `--resident` runs a supervisor that holds no GTK state;
   a capture is a child process that exits when the editor closes. It runs only
-  when `[tray].enabled` is true, which the first launch asks about: with a
-  clipboard manager it is not needed for the copy. The tray is X11-only:
-  StatusNotifierItem has no Wayland equivalent without a tray host. The Wayland
-  phase revisits it.
+  when `[tray].enabled` is true. The tray is available on X11 and KDE Wayland;
+  GNOME exposes no tray without an extension, so no keeper runs there.
+- **Window mode on Wayland**: unavailable; there is no portable window
+  enumeration and the portal does not expose the target window. The rectangle
+  frames the window by hand.
+- **Multi-monitor on Wayland**: each output has its own overlay surface, and a
+  selection is confined to the output where it starts.
 - **Autostart**: answering "keep in background" writes
   `$XDG_CONFIG_HOME/autostart/snip-tux.desktop`, which runs `snip-tux
   --resident`; the tray menu's "Start at login" toggles the same entry. Without
@@ -81,7 +81,8 @@ newer distribution would make the `.deb` uninstallable on Debian 13.
 | X11, one monitor | host XFCE + Xvfb |
 | X11, two monitors | Xvfb + `xrandr --setmonitor` |
 | X11, 2x scale | `GDK_SCALE=2` on Xvfb |
-| KDE Wayland | VM or spare machine |
+| GNOME Wayland, code path | `docker/gnome-wayland`: Mutter headless + virtual monitor + test frame |
+| KDE Wayland, code path | `docker/kde-wayland`: KWin virtual + layer-shell + `wlr-data-control` |
+| GNOME/KDE Wayland, real session | lab VMs (`lab-trixie`, `lab-forky`): portal dialog, 2x, two monitors, rotation |
 | wlroots | nested sway/headless sway |
-| GNOME Wayland | rejection test only (fake env) |
 | Flatpak | clean container on KDE/wlroots and GNOME |
