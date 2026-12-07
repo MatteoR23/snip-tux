@@ -24,5 +24,8 @@ install -Dm644 "${HERE}/data/${APP_ID}.metainfo.xml" "${DESTDIR}${PREFIX}/share/
 install -Dm644 "${HERE}/data/icons/hicolor/scalable/apps/${APP_ID}.svg" "${DESTDIR}${PREFIX}/share/icons/hicolor/scalable/apps/${APP_ID}.svg"
 install -Dm644 "${HERE}/data/snip-tux.1" "${DESTDIR}${PREFIX}/share/man/man1/snip-tux.1"
 install -Dm644 "${HERE}/data/config.toml.example" "${DESTDIR}${PREFIX}/share/doc/snip-tux/config.toml.example"
+install -Dm644 "${HERE}/LICENSE" "${DESTDIR}${PREFIX}/share/doc/snip-tux/LICENSE"
+install -Dm644 "${HERE}/README.md" "${DESTDIR}${PREFIX}/share/doc/snip-tux/README.md"
+install -Dm644 "${HERE}/THIRD-PARTY-LICENSES.md" "${DESTDIR}${PREFIX}/share/doc/snip-tux/THIRD-PARTY-LICENSES.md"
 
 printf 'installed snip-tux into %s%s\n' "${DESTDIR}" "${PREFIX}"

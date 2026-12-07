@@ -134,4 +134,5 @@ assets = [
     ["data/snip-tux.1", "usr/share/man/man1/", "644"],
     ["data/config.toml.example", "usr/share/doc/snip-tux/", "644"],
     ["README.md", "usr/share/doc/snip-tux/", "644"],
+    ["THIRD-PARTY-LICENSES.md", "usr/share/doc/snip-tux/", "644"],
 ]

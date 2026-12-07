@@ -309,7 +309,7 @@ cmd_tarball() {
     log "staging ${name}"
     mkdir -p "${stage}/${name}"
     install -m 0755 "${CARGO_TARGET_DIR:-target}/release/snip-tux" "${stage}/${name}/snip-tux"
-    install -m 0644 "${ROOT}/README.md" "${ROOT}/LICENSE" "${stage}/${name}/"
+    install -m 0644 "${ROOT}/README.md" "${ROOT}/LICENSE" "${ROOT}/THIRD-PARTY-LICENSES.md" "${stage}/${name}/"
     install -m 0755 "${ROOT}/packaging/tarball/install.sh" "${stage}/${name}/install.sh"
     mkdir -p "${stage}/${name}/data"
     cp -r "${ROOT}/data/." "${stage}/${name}/data/"
