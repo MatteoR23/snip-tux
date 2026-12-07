@@ -5,12 +5,16 @@
 | Environment | Capture | Overlay | Window mode | Status |
 |---|---|---|---|---|
 | X11: XFCE, KDE X11, i3, GNOME Xorg, ... | `XGetImage` + XShm | full-desktop canvas | EWMH | supported since 0.1 |
-| GNOME Wayland | portal screenshot | fullscreen toplevel per output | rectangle only | 0.3, in verification |
-| KDE Plasma 6 Wayland | portal screenshot (KWin backend) | layer-shell per output | rectangle only | 0.3, in verification |
-| wlroots: sway, Hyprland, labwc, river, wayfire; niri | portal screenshot | layer-shell where supported, else fullscreen | rectangle only | 0.3, in verification |
+| GNOME Wayland | portal screenshot | fullscreen toplevel per output | rectangle only | 0.3* |
+| KDE Plasma 6 Wayland | portal screenshot (KWin backend) | layer-shell per output | rectangle only | 0.3* |
+| wlroots: sway, Hyprland, labwc, river, wayfire; niri | portal screenshot | layer-shell where supported, else fullscreen | rectangle only | 0.3* |
 | Flatpak on KDE / wlroots | portal screenshot | layer-shell / fullscreen | not available (sandbox) | planned |
 | Other Wayland | portal screenshot | fullscreen | rectangle only | degraded |
 | GNOME Xorg | `XGetImage` | full-desktop canvas | EWMH | works via the X11 backend |
+
+* **Wayland is new in 0.3.0 and still needs testing; it may contain bugs.** The
+container harnesses exercise the code path, but the real-session matrix is
+still being verified on the lab VMs.
 
 ## Why the portal, not a Shell extension
 

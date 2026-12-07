@@ -3,9 +3,9 @@
 A lightweight, native Linux screenshot tool inspired by the Windows 11 Snipping Tool.
 Written in Rust with GTK4 and libadwaita.
 
-> **Status: early development.** 0.2 is the X11 release. 0.3 adds GNOME and KDE
-> Wayland through the desktop portal; the real-session matrix is still being
-> verified.
+> **Status: early development.** 0.3 is the Wayland release: GNOME and KDE
+> through the desktop portal. **Wayland is new and still needs real-session
+> testing; treat it as a preview and report bugs.**
 
 ## Why
 
@@ -20,25 +20,24 @@ binary and no Electron, Qt, or Python runtime.
 | Environment | Status |
 |---|---|
 | X11 (XFCE, KDE X11, i3, GNOME Xorg, ...) | Supported |
-| GNOME Wayland | Supported (0.3, in verification): portal + fullscreen overlay |
-| KDE Plasma 6 Wayland | Supported (0.3, in verification): portal + layer-shell |
-| wlroots / niri (sway, Hyprland, labwc, river, wayfire) | Layer-shell where supported, else fullscreen overlay (0.3, in verification) |
+| GNOME Wayland | Supported (0.3)*: portal + fullscreen overlay |
+| KDE Plasma 6 Wayland | Supported (0.3)*: portal + layer-shell |
+| wlroots / niri (sway, Hyprland, labwc, river, wayfire) | Layer-shell where supported, else fullscreen overlay (0.3)* |
 | Flatpak on KDE / wlroots | Planned (portal + rectangle/fullscreen) |
 | Other Wayland without layer-shell | Degraded (fullscreen + editor crop) |
 
-GNOME and KDE Wayland capture through the desktop portal and draw the overlay
-themselves: a fullscreen window on GNOME, a layer-shell surface on KDE. No
-Shell extension is used. Window mode and a selection spanning two monitors are
-not available on Wayland; see [docs/platform-support.md](docs/platform-support.md).
-The container harnesses exercise the path; the real-session matrix (2x, multiple
-monitors, the portal permission dialog and the GNOME Shell) is being verified on
-the lab VMs.
+\* **Wayland is new in 0.3.0 and still needs testing; it may contain bugs.** The
+code path is exercised by the container harnesses (Mutter headless and KWin
+virtual), but the real-session matrix — the portal permission dialog, the GNOME
+Shell, 2x, multiple monitors, rotation — is still being verified on the lab VMs.
+Window mode and a selection spanning two monitors are not available on Wayland;
+see [docs/platform-support.md](docs/platform-support.md).
 
-## Features in 0.2
+## Features
 
 - Rectangle, window, fullscreen, and freeform capture on X11
-- Wayland (0.3, in verification): rectangle, fullscreen and freeform on GNOME
-  (fullscreen overlay) and KDE (layer-shell), pixels from the desktop portal
+- Wayland (0.3)*: rectangle, fullscreen and freeform on GNOME (fullscreen
+  overlay) and KDE (layer-shell), pixels from the desktop portal
 - On KDE Wayland the background supervisor can keep the copied image through
   `wlr-data-control`; on GNOME the copy lives while the application is open
 - Window mode and a selection across two monitors are not available on Wayland
