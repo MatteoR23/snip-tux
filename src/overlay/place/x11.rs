@@ -9,6 +9,8 @@
 //! When the X connection is unavailable the canvas still opens: without forced
 //! geometry the window manager decides the size, which is worse but not fatal.
 
+use std::cell::{Cell, RefCell};
+use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -17,17 +19,24 @@ use gtk4::prelude::*;
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{
     ChangeWindowAttributesAux, ConfigureWindowAux, ConnectionExt as _, GrabMode, InputFocus,
-    StackMode,
+    ModMask, StackMode,
 };
 use x11rb::rust_connection::RustConnection;
 
 use super::Placement;
 use crate::display::Rect;
 
+/// The callback the canvas registers for the backend-level Escape.
+type CancelSlot = Rc<RefCell<Option<Rc<dyn Fn()>>>>;
+
 /// X11 host for the canvas.
 pub struct X11Placement {
     connection: Option<Rc<RustConnection>>,
     root: u32,
+    cancel: CancelSlot,
+    source: RefCell<Option<glib::SourceId>>,
+    _fd: RefCell<Option<OwnedFd>>,
+    escape: Cell<Option<u8>>,
 }
 
 impl X11Placement {
@@ -39,6 +48,10 @@ impl X11Placement {
                 Self {
                     connection: Some(Rc::new(connection)),
                     root,
+                    cancel: Rc::new(RefCell::new(None)),
+                    source: RefCell::new(None),
+                    _fd: RefCell::new(None),
+                    escape: Cell::new(None),
                 }
             }
             Err(error) => {
@@ -46,6 +59,10 @@ impl X11Placement {
                 Self {
                     connection: None,
                     root: 0,
+                    cancel: Rc::new(RefCell::new(None)),
+                    source: RefCell::new(None),
+                    _fd: RefCell::new(None),
+                    escape: Cell::new(None),
                 }
             }
         }
@@ -66,6 +83,8 @@ impl Placement for X11Placement {
         let Some(connection) = self.connection.clone() else {
             return;
         };
+
+        self.install_grab(&connection);
 
         let width = bounds.width as i32;
         let height = bounds.height as i32;
@@ -89,14 +108,10 @@ impl Placement for X11Placement {
         window.connect_map({
             let connection = connection.clone();
             move |window| {
-                // The overlay is override-redirect, so the window manager does
-                // not focus it: without this, Escape never reaches the canvas
-                // (seen on XFCE). Grab the keyboard as well, which keeps the
-                // key stream on our window even if focus moves elsewhere.
-                if let Some(xid) = xid_of(window) {
-                    grab_keyboard(&connection, xid);
-                }
-
+                // The window manager does not focus an override-redirect
+                // window; force it for the pointer and the GTK path. Escape is
+                // handled by the root grab, independently of the focus.
+                //
                 // Once immediately, for the first frame, and once after GTK and
                 // the window manager have had their say.
                 let early = window.clone();
@@ -118,20 +133,92 @@ impl Placement for X11Placement {
                 });
             }
         });
+    }
 
-        window.connect_unrealize({
-            let connection = Rc::clone(&connection);
-            move |_| {
-                // The grab must never outlive the overlay: it would swallow the
-                // keyboard of the whole session.
-                let _ = connection.ungrab_keyboard(x11rb::CURRENT_TIME);
-                let _ = connection.flush();
-            }
-        });
+    fn set_cancel(&self, cancel: Rc<dyn Fn()>) {
+        *self.cancel.borrow_mut() = Some(cancel);
     }
 
     fn name(&self) -> &'static str {
         "x11"
+    }
+}
+
+impl X11Placement {
+    /// Grab Escape on the root and report it on our own connection.
+    ///
+    /// A keyboard grab on this connection would take the keys away from GDK;
+    /// a passive key grab only takes Escape, and the event loop below turns it
+    /// into a cancel. This works even when the window manager does not focus
+    /// the override-redirect canvas.
+    fn install_grab(&self, connection: &Rc<RustConnection>) {
+        if self.source.borrow().is_some() {
+            return;
+        }
+        let Some(keycode) = escape_keycode(connection) else {
+            tracing::warn!("cannot map Escape to a keycode");
+            return;
+        };
+        match connection.grab_key(
+            false,
+            self.root,
+            ModMask::ANY,
+            keycode,
+            GrabMode::ASYNC,
+            GrabMode::ASYNC,
+        ) {
+            Ok(cookie) => {
+                if let Err(error) = cookie.check() {
+                    tracing::debug!("cannot grab Escape for the overlay: {error}");
+                    return;
+                }
+            }
+            Err(error) => {
+                tracing::debug!("cannot grab Escape for the overlay: {error}");
+                return;
+            }
+        }
+        self.escape.set(Some(keycode));
+
+        let Ok(fd) = connection.stream().as_fd().try_clone_to_owned() else {
+            let _ = connection.ungrab_key(keycode, self.root, ModMask::ANY);
+            return;
+        };
+        let raw = fd.as_raw_fd();
+        let cancel = Rc::clone(&self.cancel);
+        let source = glib::unix_fd_add_local(raw, glib::IOCondition::IN, {
+            let connection = Rc::clone(connection);
+            move |_, _| {
+                let mut pressed = false;
+                while let Ok(Some(event)) = connection.poll_for_event() {
+                    if matches!(event, x11rb::protocol::Event::KeyPress(_)) {
+                        pressed = true;
+                    }
+                }
+                if pressed {
+                    if let Some(cancel) = cancel.borrow().clone() {
+                        cancel();
+                    }
+                }
+                glib::ControlFlow::Continue
+            }
+        });
+        *self.source.borrow_mut() = Some(source);
+        *self._fd.borrow_mut() = Some(fd);
+    }
+}
+
+impl Drop for X11Placement {
+    fn drop(&mut self) {
+        if let Some(source) = self.source.borrow_mut().take() {
+            source.remove();
+        }
+        if let Some(keycode) = self.escape.get() {
+            if let Some(connection) = &self.connection {
+                let _ = connection.ungrab_key(keycode, self.root, ModMask::ANY);
+                let _ = connection.flush();
+            }
+        }
     }
 }
 
@@ -152,27 +239,26 @@ fn focus(connection: &RustConnection, xid: u32) {
     let _ = connection.flush();
 }
 
-/// Grab the keyboard for the overlay.
-///
-/// `owner_events` is false so key events are reported to the grab window even
-/// when the window manager kept the focus somewhere else. This is what makes
-/// Escape work on a real desktop with an override-redirect canvas.
-fn grab_keyboard(connection: &RustConnection, xid: u32) {
-    match connection.grab_keyboard(
-        false,
-        xid,
-        x11rb::CURRENT_TIME,
-        GrabMode::ASYNC,
-        GrabMode::ASYNC,
-    ) {
-        Ok(cookie) => {
-            if let Err(error) = cookie.reply() {
-                tracing::warn!("could not grab the keyboard for the overlay: {error}");
-            }
-        }
-        Err(error) => tracing::warn!("could not grab the keyboard for the overlay: {error}"),
-    }
-    let _ = connection.flush();
+/// The keycode that produces Escape on the current layout.
+fn escape_keycode(connection: &RustConnection) -> Option<u8> {
+    let setup = connection.setup();
+    let count = setup
+        .max_keycode
+        .saturating_sub(setup.min_keycode)
+        .saturating_add(1);
+    let mapping = connection
+        .get_keyboard_mapping(setup.min_keycode, count)
+        .ok()?
+        .reply()
+        .ok()?;
+    let per_keycode = usize::from(mapping.keysyms_per_keycode.max(1));
+    let index = mapping
+        .keysyms
+        .chunks(per_keycode)
+        .position(|chunk| chunk.contains(&0xff1b))?;
+    u8::try_from(index)
+        .ok()
+        .map(|offset| setup.min_keycode + offset)
 }
 
 /// The X11 window id behind a GTK window.

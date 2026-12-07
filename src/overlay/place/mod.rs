@@ -6,6 +6,8 @@
 //! because GTK4 cannot position a toplevel; on Wayland (G5) the same window is
 //! made fullscreen over the frozen capture.
 
+use std::rc::Rc;
+
 use gtk4::Window;
 
 use crate::display::Rect;
@@ -27,6 +29,13 @@ pub trait Placement {
 
     /// Take ownership of the window before it is presented.
     fn attach(&self, window: &Window, bounds: Rect);
+
+    /// Register what to do when the backend itself sees Escape.
+    ///
+    /// X11 grabs the key on the root window and reports it on its own
+    /// connection, so the key reaches the backend even when the window manager
+    /// does not focus the override-redirect canvas.
+    fn set_cancel(&self, _cancel: Rc<dyn Fn()>) {}
 
     /// A short name for logs and diagnostics.
     fn name(&self) -> &'static str;

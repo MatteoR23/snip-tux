@@ -87,6 +87,7 @@ pub fn select(
     let area = gtk4::DrawingArea::new();
     area.set_hexpand(true);
     area.set_vexpand(true);
+    area.set_focusable(true);
     area.set_cursor_from_name(Some("crosshair"));
 
     let label = gtk4::Label::new(None);
@@ -294,6 +295,17 @@ pub fn select(
             main_loop.quit();
         }
     };
+
+    // A backend-level cancel (the X11 Escape grab) must use the same path as
+    // the key controller: cancel the state and finish the nested loop.
+    {
+        let state = Rc::clone(&state);
+        let finish = finish.clone();
+        placement.set_cancel(Rc::new(move || {
+            state.borrow_mut().cancel();
+            finish(Outcome::Cancelled);
+        }));
+    }
 
     // --- mode bar ----------------------------------------------------
     let bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 2);
@@ -528,6 +540,7 @@ pub fn select(
         let state = Rc::clone(&state);
         let finish = finish.clone();
         move |_, key, _, _| {
+            tracing::debug!(?key, "overlay key pressed");
             if key == gdk4::Key::Escape {
                 state.borrow_mut().cancel();
                 finish(Outcome::Cancelled);
@@ -537,7 +550,9 @@ pub fn select(
             }
         }
     });
-    window.add_controller(keys);
+    // Key events are delivered to the focus widget, not to the toplevel: the
+    // controller must live on the canvas and the canvas must own the focus.
+    area.add_controller(keys);
 
     // Losing the window must not leave the caller blocked forever.
     window.connect_destroy({
@@ -556,6 +571,7 @@ pub fn select(
     // --- placement ----------------------------------------------------
     placement.attach(&window, bounds);
     window.present();
+    area.grab_focus();
 
     if let Some(rect) = test_selection {
         let finish = finish.clone();
