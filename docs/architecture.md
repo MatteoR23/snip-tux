@@ -155,8 +155,9 @@ editor closes, so image buffers and GTK/GL state are not kept between captures.
   still frames a window by hand.
 - Clipboard: there is no `SAVE_TARGETS` on Wayland and GDK's Wayland backend
   does not implement `store_async`. On KDE the supervisor owns the selection
-  with `wayland-client`; on GNOME, without a visible tray, the copy lives while
-  the application is open.
+  through `wlr-data-control` (`zwlr_data_control_manager_v1`), the protocol
+  clipboard managers use, so no input serial is needed. On GNOME, without a
+  visible tray, the copy lives while the application is open.
 - Harnesses: `docker/gnome-wayland` runs Mutter's headless backend;
   `docker/kde-wayland` runs KWin's virtual backend. Both are separate from the
   release image and are not part of `./docker/run.sh test`.

@@ -152,29 +152,8 @@ mod x11 {
                 .context("cloning the X connection descriptor")
         }
 
-        /// Read the handoff file, then take the selection with `image/png`.
-        pub fn offer_path(&mut self, path: &str) -> Result<()> {
-            let path = std::path::Path::new(path);
-            let metadata =
-                std::fs::metadata(path).with_context(|| format!("reading {}", path.display()))?;
-            if !metadata.is_file() {
-                bail!("the handoff is not a regular file");
-            }
-            if metadata.len() == 0 {
-                bail!("nothing to offer: the handoff is empty");
-            }
-            // A same-user process could point at an endless file; refuse
-            // anything a screenshot cannot plausibly be.
-            const MAX_HANDOFF: u64 = 512 * 1024 * 1024;
-            if metadata.len() > MAX_HANDOFF {
-                bail!("the handoff is too large");
-            }
-            let png = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
-            self.offer(png)
-        }
-
         /// Take the selection with `image/png`.
-        fn offer(&mut self, png: Vec<u8>) -> Result<()> {
+        pub(super) fn offer(&mut self, png: Vec<u8>) -> Result<()> {
             if png.is_empty() {
                 bail!("nothing to offer: the image is empty");
             }
@@ -423,7 +402,7 @@ mod x11 {
             bail!("the clipboard owner needs the X11 backend")
         }
 
-        pub fn offer_path(&mut self, _path: &str) -> Result<()> {
+        pub fn offer(&mut self, _png: Vec<u8>) -> Result<()> {
             bail!("the clipboard owner needs the X11 backend")
         }
 
@@ -433,7 +412,74 @@ mod x11 {
     }
 }
 
-use x11::Owner;
+#[cfg(feature = "wayland")]
+mod wayland;
+
+use std::os::fd::OwnedFd;
+
+/// The selection owner for the current session.
+enum BackendOwner {
+    X11(Box<x11::Owner>),
+    #[cfg(feature = "wayland")]
+    Wayland(Box<wayland::Owner>),
+}
+
+impl BackendOwner {
+    fn connect() -> Result<Self> {
+        if crate::capture::is_wayland_session() {
+            #[cfg(feature = "wayland")]
+            {
+                return Ok(Self::Wayland(Box::new(wayland::Owner::connect()?)));
+            }
+            #[cfg(not(feature = "wayland"))]
+            bail!("this build has no Wayland clipboard owner");
+        }
+        Ok(Self::X11(Box::new(x11::Owner::connect()?)))
+    }
+
+    fn fd(&self) -> Result<OwnedFd> {
+        match self {
+            Self::X11(owner) => owner.fd(),
+            #[cfg(feature = "wayland")]
+            Self::Wayland(owner) => owner.fd(),
+        }
+    }
+
+    fn offer_path(&mut self, path: &str) -> Result<()> {
+        let png = read_handoff(path)?;
+        match self {
+            Self::X11(owner) => owner.offer(png),
+            #[cfg(feature = "wayland")]
+            Self::Wayland(owner) => owner.offer(png),
+        }
+    }
+
+    fn dispatch(&mut self) -> bool {
+        match self {
+            Self::X11(owner) => owner.dispatch(),
+            #[cfg(feature = "wayland")]
+            Self::Wayland(owner) => owner.dispatch(),
+        }
+    }
+}
+
+/// Read the 0600 handoff file, refusing anything a screenshot cannot be.
+fn read_handoff(path: &str) -> Result<Vec<u8>> {
+    let path = std::path::Path::new(path);
+    let metadata =
+        std::fs::metadata(path).with_context(|| format!("reading {}", path.display()))?;
+    if !metadata.is_file() {
+        bail!("the handoff is not a regular file");
+    }
+    if metadata.len() == 0 {
+        bail!("nothing to offer: the handoff is empty");
+    }
+    const MAX_HANDOFF: u64 = 512 * 1024 * 1024;
+    if metadata.len() > MAX_HANDOFF {
+        bail!("the handoff is too large");
+    }
+    std::fs::read(path).with_context(|| format!("reading {}", path.display()))
+}
 
 /// A live D-Bus object. Dropping it unregisters the method and stops the X
 /// source.
@@ -449,7 +495,7 @@ pub struct Service {
 
 /// Export `/Clipboard` and start serving selection requests.
 pub fn install(connection: &gio::DBusConnection) -> Result<Service> {
-    let owner = Rc::new(RefCell::new(Owner::connect()?));
+    let owner = Rc::new(RefCell::new(BackendOwner::connect()?));
     let fd = owner.borrow().fd()?;
     let source = {
         let raw = {

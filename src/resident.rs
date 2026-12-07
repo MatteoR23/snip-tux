@@ -49,6 +49,11 @@ pub fn run(options: Options) -> ExitCode {
 fn supervise(options: Options) -> Result<()> {
     let config = Config::load_or_create(&options.config_path)?;
 
+    if crate::capture::is_wayland_session() && !crate::capture::tray_supported() {
+        eprintln!("warning: no tray on this desktop: --resident has nothing to do");
+        return Ok(());
+    }
+
     if !config.tray.enabled {
         eprintln!(
             "warning: --resident started no tray: enable [tray].enabled \

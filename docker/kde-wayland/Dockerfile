@@ -24,6 +24,7 @@ RUN apt-get update \
         xvfb \
         xauth \
         x11-utils \
+        wl-clipboard \
         xdotool \
         libglib2.0-bin \
         kwin-wayland \

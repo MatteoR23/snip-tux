@@ -85,7 +85,7 @@ pub fn run(startup: Startup) -> glib::ExitCode {
 }
 
 fn activate(application: &adw::Application, runtime: Rc<Runtime>) {
-    let config = match Config::load_or_create(&runtime.startup.config_path) {
+    let mut config = match Config::load_or_create(&runtime.startup.config_path) {
         Ok(config) => config,
         Err(error) => {
             show_error(
@@ -108,17 +108,23 @@ fn activate(application: &adw::Application, runtime: Rc<Runtime>) {
     let mode = runtime.startup.mode.unwrap_or(config.capture.mode);
     tracing::debug!(?mode, "activate: starting capture");
 
+    let wayland = capture::is_wayland_session();
+    if wayland && !capture::tray_supported() {
+        // No visible tray (GNOME): a background keeper would be invisible.
+        config.tray.enabled = false;
+    }
+
     // The one-time question needs an interactive launch: `--no-editor` is the
     // scripting path and must not block on a dialog. When it is skipped,
     // `asked` stays false and the next interactive launch asks.
-    if !config.tray.asked && runtime.startup.open_editor {
+    if !config.tray.asked && runtime.startup.open_editor && capture::tray_supported() {
         ask_about_tray(application, mode, Rc::clone(&runtime), config);
         return;
     }
 
     // Warm the clipboard keeper before the user selects a region, so the copy
     // at the end of the capture does not have to wait for a cold process.
-    let policy = clipboard::policy(clipboard::manager_available(), config.tray.enabled);
+    let policy = clipboard::policy(clipboard::manager_available(), config.tray.enabled, wayland);
     if policy == clipboard::Policy::OwnSelection && config.after_capture.copy {
         clipboard_owner::ensure_running(&runtime.startup.config_path);
     }
@@ -351,7 +357,11 @@ fn finish(
 ) {
     // A manager can appear (or disappear) between the start of the capture and
     // this point, so the policy is recomputed here.
-    let policy = clipboard::policy(clipboard::manager_available(), config.tray.enabled);
+    let policy = clipboard::policy(
+        clipboard::manager_available(),
+        config.tray.enabled,
+        capture::is_wayland_session(),
+    );
     let copy = config.after_capture.copy && policy != clipboard::Policy::SaveOnly;
 
     // Render once: the save borrows the image, the clipboard takes ownership

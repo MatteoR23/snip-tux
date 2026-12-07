@@ -2,12 +2,12 @@
 
 ## Stato avanzamento
 
-- Stato: in corso
-- Avanzamento: 4/7 passi (57%)
-- Ultimo aggiornamento: 2026-12-07 0135
-- In corso: W5 — clipboard Wayland su KDE
-- Bloccato da: —
-- Prossima azione: W5 — owner `wayland-client` nel supervisore
+- Stato: bloccato
+- Avanzamento: 5/7 passi (71%)
+- Ultimo aggiornamento: 2026-12-07 0138
+- In corso: —
+- Bloccato da: nessuna sessione GNOME o KDE reale; le VM del piano lab (V2) non sono state create
+- Prossima azione: W6 — creare le VM del piano lab o provare su macchine reali
 
 | Passo | Stato |
 |---|---|
@@ -15,8 +15,8 @@
 | W2 — Harness KDE Wayland | fatto |
 | W3 — Overlay Wayland | fatto |
 | W4 — Backend, feature e packaging | fatto |
-| W5 — Clipboard Wayland su KDE | in corso |
-| W6 — Matrice e debito GNOME Xorg | da fare |
+| W5 — Clipboard Wayland su KDE | fatto |
+| W6 — Matrice e debito GNOME Xorg | bloccato |
 | W7 — Documentazione e chiusura | da fare |
 
 - Data: 2026-12-07
@@ -143,13 +143,14 @@ precedente resta la stessa, cambia chi possiede la selezione:
 - **GNOME**: nessun keeper. `[tray].enabled` viene forzato a `false` e la
   domanda iniziale non compare; `after_capture.copy` funziona solo a editor
   aperto, il salvataggio resta. `--doctor` lo dice.
-- **KDE**: il supervisore apre una connessione `wayland-client`, crea un
-  `wl_data_source` con `image/png`, gestisce `send` scrivendo il PNG sul fd e
+- **KDE**: il supervisore apre una connessione `wayland-client` e usa
+  `zwlr_data_control_manager_v1` (data-control, senza serial), crea una
+  `data_source` con `image/png`, gestisce `send` scrivendo il PNG sul fd e
   resta owner finché un altro client prende la selezione. La tray SNI è
   l'handle; l'autostart `--resident` funziona come su X11. Senza consenso:
   nessun processo, copia solo a editor aperto.
-- Il modulo `clipboard_owner` si divide per backend: `x11.rs` (esistente) e
-  `wayland.rs` (nuovo), con lo stesso contratto `OfferImage(s path)`.
+- Il modulo `clipboard_owner` si divide per backend: `x11.rs` (owner X11) e
+  `wayland.rs` (data-control), con lo stesso contratto `OfferImage(s path)`.
 
 ### 4.4 Container
 
@@ -269,8 +270,18 @@ finale restano a W6/W7, quando il portale vero sarà provato su VM.
 - Se l'owner Wayland non entra nella fase, fallback dichiarato: copia solo a
   editor aperto, con il motivo registrato qui.
 
-**Esito atteso:** su KDE la copia sopravvive alla chiusura con consenso; senza
-consenso nessun processo; su GNOME il limite è documentato.
+**Esito.** `src/clipboard_owner/wayland.rs` usa `zwlr_data_control_manager_v1`
+(KWin 6.3 lo espone, versione 2): il supervisore crea una `data_source` con
+`image/png` e prende la selezione senza serial, cosa impossibile con il normale
+data device. Il PNG viene scritto sul fd alla richiesta; `cancelled` lo libera.
+La politica Wayland: con `[tray].enabled` il supervisore possiede la selezione;
+senza, GDK copia finché la finestra vive. Su GNOME `tray_supported()` è false,
+il keeper non parte e la configurazione viene forzata a `enabled = false` in
+memoria. Harness KDE: `--fullscreen` con frame di test, figlio chiuso,
+supervisore vivo, `wl-paste --type image/png` restituisce un PNG 1280×720.
+Harness GNOME: `tray_supported=false`, nessun keeper. Il portale vero KDE nel
+container non espone `org.freedesktop.portal.Screenshot` (backend non attivo):
+la prova del portale reale resta su VM in W6.
 
 ### W6 — Matrice e debito GNOME Xorg
 
@@ -324,7 +335,7 @@ consenso nessun processo; su GNOME il limite è documentato.
 | `kwin_wayland --virtual` cambia flag tra versioni | pin a Plasma 6.3 di Debian 13; fallback al portale |
 | `gtk4-layer-shell` non funziona su KWin 6.3 | overlay fullscreen a finestra singola per output; limite registrato |
 | Wayland non ha un enumeratore di finestre | modalità finestra dichiarata non disponibile |
-| L'owner Wayland della clipboard non entra nella fase | copia solo a editor aperto su KDE e GNOME, documentato; owner in una fase successiva |
+| L'owner Wayland della clipboard non entra nella fase | risolto: KWin 6.3 espone `zwlr_data_control_manager_v1`; l'owner è in `clipboard_owner/wayland.rs` |
 | La selezione multi-monitor non attraversa gli output | limite documentato; una selezione per output |
 | Le feature di default gonfiano binario e dipendenze | misurare taglia e PSS; se serve, feature `wayland` attivata dal pacchetto, non dal default |
 | La rimozione del piano GNOME perde storia | §2 conserva G1–G4 e il debito G2 |

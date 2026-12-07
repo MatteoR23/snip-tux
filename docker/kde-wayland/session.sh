@@ -153,6 +153,43 @@ TOML
 
     check_capture --fullscreen "1280 x 720"
     check_capture --rect "400 x 300" "100,100,400,300"
+
+    # The Wayland keeper: a supervisor owns the selection with wlr-data-control,
+    # the capture process exits, and a separate client still reads the image.
+    cat >"$EVIDENCE/copy.toml" <<'TOML'
+version = 1
+[after_capture]
+copy = true
+open_editor = false
+auto_save = false
+[tray]
+enabled = true
+asked = true
+TOML
+    "$APP" --resident --config "$EVIDENCE/copy.toml" \
+        >"$EVIDENCE/supervisor.log" 2>&1 &
+    supervisor=$!
+    sleep 1
+    SNIP_TUX_TEST_FRAME=1 "$APP" --fullscreen --no-editor \
+        --config "$EVIDENCE/copy.toml" >>"$EVIDENCE/app.log" 2>&1
+    sleep 1
+    if kill -0 "$supervisor" 2>/dev/null; then
+        rm -f /evidence/clipboard.png
+        if wl-paste --type image/png >/evidence/clipboard.png 2>"$EVIDENCE/wl-paste.log" \
+            && file /evidence/clipboard.png | grep -q "1280 x 720"; then
+            echo "PASS  clipboard survives the child (supervisor alive)"
+        else
+            echo "FAIL  the Wayland clipboard does not survive the child"
+            cat "$EVIDENCE/wl-paste.log" || true
+            kill "$supervisor" 2>/dev/null || true
+            exit 1
+        fi
+    else
+        echo "FAIL  the supervisor exited"
+        tail -n 20 "$EVIDENCE/supervisor.log" || true
+        exit 1
+    fi
+    kill "$supervisor" 2>/dev/null || true
 '
 status=$?
 if (( status != 0 )); then

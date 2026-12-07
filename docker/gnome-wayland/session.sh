@@ -79,6 +79,14 @@ dbus-run-session -- bash -eu -c '
     fi
     echo "PASS  --doctor sees Wayland (exit $doctor_code)"
 
+    if grep -q "tray_supported=false" "$EVIDENCE/doctor.log"; then
+        echo "PASS  no tray keeper on GNOME"
+    else
+        echo "FAIL  GNOME should report tray_supported=false"
+        cat "$EVIDENCE/doctor.log"
+        exit 1
+    fi
+
     # End-to-end capture with a deterministic frame. The overlay goes through
     # the real Wayland placement (fullscreen here); the selection is injected
     # because a container has no pointer to drag.

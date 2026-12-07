@@ -12,8 +12,8 @@ use image::RgbaImage;
 /// How one capture reaches the clipboard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Policy {
-    /// GDK copies and the clipboard manager takes the selection over when the
-    /// UI process exits.
+    /// GDK copies; on X11 a clipboard manager takes the selection over when the
+    /// UI process exits. On Wayland the copy lives as long as the window.
     ViaManager,
     /// The supervisor is handed the image and keeps the selection alive.
     OwnSelection,
@@ -58,10 +58,19 @@ pub fn manager_available() -> bool {
 
 /// The effective clipboard policy for one capture.
 ///
-/// `tray` is the user's consent to keep a supervisor in the background. The
-/// caller still has to attempt the handoff and fall back to GDK when the
-/// supervisor cannot be reached.
-pub fn policy(manager: bool, tray: bool) -> Policy {
+/// `tray` is the user's consent to keep a supervisor in the background. On
+/// Wayland there is no `SAVE_TARGETS`: with consent the supervisor owns the
+/// selection; without it GDK still copies while the window lives (and a desktop
+/// clipboard manager may persist it), so the capture is never save-only.
+pub fn policy(manager: bool, tray: bool, wayland: bool) -> Policy {
+    if wayland {
+        return if tray {
+            Policy::OwnSelection
+        } else {
+            Policy::ViaManager
+        };
+    }
+
     if manager {
         Policy::ViaManager
     } else if tray {
@@ -107,20 +116,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_manager_always_wins() {
-        assert_eq!(policy(true, true), Policy::ViaManager);
+    fn a_manager_always_wins_on_x11() {
+        assert_eq!(policy(true, true, false), Policy::ViaManager);
         // Even without consent, a manager makes the copy survive: no reason to
         // keep a process.
-        assert_eq!(policy(true, false), Policy::ViaManager);
+        assert_eq!(policy(true, false, false), Policy::ViaManager);
     }
 
     #[test]
     fn consent_without_a_manager_uses_the_supervisor() {
-        assert_eq!(policy(false, true), Policy::OwnSelection);
+        assert_eq!(policy(false, true, false), Policy::OwnSelection);
     }
 
     #[test]
-    fn no_manager_and_no_consent_saves_only() {
-        assert_eq!(policy(false, false), Policy::SaveOnly);
+    fn no_manager_and_no_consent_saves_only_on_x11() {
+        assert_eq!(policy(false, false, false), Policy::SaveOnly);
+    }
+
+    #[test]
+    fn wayland_always_copies_while_the_window_lives() {
+        assert_eq!(policy(false, false, true), Policy::ViaManager);
+        // The X11 manager probe is meaningless on Wayland; consent still wins
+        // because only the supervisor can own the selection there.
+        assert_eq!(policy(true, true, true), Policy::OwnSelection);
+        assert_eq!(policy(true, false, true), Policy::ViaManager);
     }
 }

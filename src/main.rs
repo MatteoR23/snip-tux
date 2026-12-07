@@ -141,10 +141,13 @@ fn doctor(config_path: &Path) -> ExitCode {
                 config.tray.enabled, config.tray.asked
             );
             let manager = snip_tux::clipboard::manager_available();
+            let wayland = snip_tux::capture::is_wayland_session();
             println!(
-                "clipboard: manager={} policy={:?}",
+                "clipboard: manager={} wayland={} tray_supported={} policy={:?}",
                 if manager { "yes" } else { "no" },
-                snip_tux::clipboard::policy(manager, config.tray.enabled)
+                wayland,
+                snip_tux::capture::tray_supported(),
+                snip_tux::clipboard::policy(manager, config.tray.enabled, wayland)
             );
         }
         Err(error) => {

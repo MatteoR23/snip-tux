@@ -31,6 +31,21 @@ pub fn is_wayland_session() -> bool {
         || std::env::var_os("WAYLAND_DISPLAY").is_some()
 }
 
+/// Whether a tray icon can be shown in this session.
+///
+/// X11 always has StatusNotifier hosts in the supported desktops; on Wayland
+/// only KDE shows the icon without an extension. GNOME has no visible tray, so
+/// a background keeper would be invisible and is never started.
+pub fn tray_supported() -> bool {
+    if !is_wayland_session() {
+        return true;
+    }
+    let desktop = std::env::var("XDG_CURRENT_DESKTOP")
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    desktop.contains("kde") || desktop.contains("plasma")
+}
+
 /// The pixel backend selected for this launch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Backend {
