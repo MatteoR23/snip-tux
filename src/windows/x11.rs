@@ -37,6 +37,51 @@ pub fn outer_rect(inner: Rect, extents: FrameExtents) -> Rect {
     )
 }
 
+/// Crop to the root window, dropping the parts outside the desktop.
+fn clip_to_screen(rect: Rect, screen: Rect) -> Option<Rect> {
+    rect.intersection(&screen)
+        .filter(|clipped| clipped.width > 0 && clipped.height > 0)
+}
+
+/// Remove the strips covered by dock windows (panels) from a window rectangle.
+///
+/// A panel is a window above the client, so the frozen frame shows the panel
+/// inside the client rectangle. A dock is subtracted only when it covers most of
+/// one edge: a panel spanning the window crops it, while a small floating dock
+/// does not cut a whole edge.
+pub fn exclude_docks(mut rect: Rect, docks: &[Rect]) -> Rect {
+    for dock in docks {
+        let Some(overlap) = rect.intersection(dock) else {
+            continue;
+        };
+        if overlap.width == 0 || overlap.height == 0 {
+            continue;
+        }
+
+        let covers_width = u64::from(overlap.width) * 2 >= u64::from(rect.width);
+        let covers_height = u64::from(overlap.height) * 2 >= u64::from(rect.height);
+        let right = rect.x + rect.width as i32;
+        let bottom = rect.y + rect.height as i32;
+        let dock_right = dock.x + dock.width as i32;
+        let dock_bottom = dock.y + dock.height as i32;
+
+        if covers_width && dock.y <= rect.y && dock_bottom > rect.y {
+            let new_top = dock_bottom;
+            rect.height = (bottom - new_top).max(0) as u32;
+            rect.y = new_top;
+        } else if covers_width && dock_bottom >= bottom && dock.y < bottom {
+            rect.height = (dock.y.max(rect.y) - rect.y).max(0) as u32;
+        } else if covers_height && dock.x <= rect.x && dock_right > rect.x {
+            let new_left = dock_right;
+            rect.width = (right - new_left).max(0) as u32;
+            rect.x = new_left;
+        } else if covers_height && dock_right >= right && dock.x < right {
+            rect.width = (dock.x.max(rect.x) - rect.x).max(0) as u32;
+        }
+    }
+    rect
+}
+
 /// Whether a window can be captured.
 ///
 /// Unmapped windows and override-redirect windows (menus, tooltips, our own
@@ -60,13 +105,24 @@ pub struct X11Windows {
     root: Window,
     /// Window types this application refuses to capture.
     excluded_types: Vec<u32>,
+    /// The dock type, used to crop panels out of a captured window.
+    dock_type: Option<u32>,
+    /// The root window, in root coordinates (0,0 origin).
+    screen: Rect,
 }
 
 impl X11Windows {
     pub fn connect() -> Result<Self> {
         let (connection, screen) =
             x11rb::connect(None).context("connecting to the X server from $DISPLAY")?;
-        let root = connection.setup().roots[screen].root;
+        let root_info = &connection.setup().roots[screen];
+        let root = root_info.root;
+        let screen_rect = Rect::new(
+            0,
+            0,
+            u32::from(root_info.width_in_pixels),
+            u32::from(root_info.height_in_pixels),
+        );
 
         let mut excluded_types = Vec::new();
         for name in [
@@ -83,11 +139,14 @@ impl X11Windows {
                 excluded_types.push(atom);
             }
         }
+        let dock_type = atom(&connection, "_NET_WM_WINDOW_TYPE_DOCK").ok();
 
         Ok(Self {
             connection,
             root,
             excluded_types,
+            dock_type,
+            screen: screen_rect,
         })
     }
 
@@ -156,28 +215,30 @@ impl X11Windows {
         }
     }
 
-    fn type_is_excluded(&self, window: Window) -> bool {
+    fn window_types(&self, window: Window) -> Vec<u32> {
         let Ok(property) = atom(&self.connection, "_NET_WM_WINDOW_TYPE") else {
-            return false;
+            return Vec::new();
         };
         let Ok(cookie) =
             self.connection
                 .get_property(false, window, property, AtomEnum::ATOM, 0, 32)
         else {
-            return false;
+            return Vec::new();
         };
         let Ok(reply) = cookie.reply() else {
-            return false;
+            return Vec::new();
         };
 
         reply
             .value32()
-            .map(|values| {
-                values
-                    .into_iter()
-                    .any(|value| self.excluded_types.contains(&value))
-            })
-            .unwrap_or(false)
+            .map(|values| values.collect())
+            .unwrap_or_default()
+    }
+
+    fn type_is_excluded(&self, types: &[u32]) -> bool {
+        types
+            .iter()
+            .any(|value| self.excluded_types.contains(value))
     }
 
     fn title(&self, window: Window) -> String {
@@ -258,7 +319,8 @@ impl X11Windows {
 
 impl WindowProvider for X11Windows {
     fn windows(&self) -> Result<Vec<WindowInfo>> {
-        let mut result = Vec::new();
+        let mut capturables: Vec<(Window, Rect)> = Vec::new();
+        let mut docks: Vec<Rect> = Vec::new();
 
         for window in self.client_list()? {
             let attributes = match self.connection.get_window_attributes(window) {
@@ -278,8 +340,29 @@ impl WindowProvider for X11Windows {
             };
 
             let size = (u32::from(geometry.width), u32::from(geometry.height));
+            let visible = attributes.map_state == MapState::VIEWABLE
+                && !attributes.override_redirect
+                && size.0 > 0
+                && size.1 > 0;
+            if !visible {
+                continue;
+            }
+
+            let types = self.window_types(window);
+            let Some(rect) = self
+                .rect(window, size)
+                .and_then(|rect| clip_to_screen(rect, self.screen))
+            else {
+                continue;
+            };
+
+            if self.dock_type.is_some_and(|dock| types.contains(&dock)) {
+                docks.push(rect);
+                continue;
+            }
+
             if !is_capturable(
-                self.type_is_excluded(window),
+                self.type_is_excluded(&types),
                 attributes.map_state,
                 attributes.override_redirect,
                 size,
@@ -287,9 +370,15 @@ impl WindowProvider for X11Windows {
                 continue;
             }
 
-            let Some(rect) = self.rect(window, size) else {
+            capturables.push((window, rect));
+        }
+
+        let mut result = Vec::new();
+        for (window, rect) in capturables {
+            let rect = exclude_docks(rect, &docks);
+            if rect.width == 0 || rect.height == 0 {
                 continue;
-            };
+            }
 
             result.push(WindowInfo {
                 title: self.title(window),
@@ -353,5 +442,37 @@ mod tests {
         assert!(is_own_class("snip-tux"));
         assert!(is_own_class("SnipTux"));
         assert!(!is_own_class("firefox"));
+    }
+
+    #[test]
+    fn a_top_panel_is_cropped_from_a_window_under_it() {
+        // Measured on XFCE: panel at the top of the right monitor, Firefox
+        // partially under it and larger than the screen.
+        let window = Rect::new(1894, 7, 1972, 1102);
+        let panel = Rect::new(1920, 0, 1920, 30);
+
+        let clipped = clip_to_screen(window, Rect::new(0, 0, 3840, 1080)).expect("visible");
+        assert_eq!(clipped, Rect::new(1894, 7, 1946, 1073));
+        assert_eq!(
+            exclude_docks(clipped, &[panel]),
+            Rect::new(1894, 30, 1946, 1050)
+        );
+    }
+
+    #[test]
+    fn a_bottom_panel_is_cropped_from_a_window_above_it() {
+        let window = Rect::new(100, 100, 800, 600);
+        let panel = Rect::new(100, 670, 800, 50);
+        assert_eq!(
+            exclude_docks(window, &[panel]),
+            Rect::new(100, 100, 800, 570)
+        );
+    }
+
+    #[test]
+    fn a_small_floating_dock_does_not_cut_a_whole_edge() {
+        let window = Rect::new(100, 100, 800, 600);
+        let dock = Rect::new(100, 80, 40, 40);
+        assert_eq!(exclude_docks(window, &[dock]), window);
     }
 }
