@@ -16,7 +16,8 @@ use anyhow::{Context, Result};
 use gtk4::prelude::*;
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{
-    ChangeWindowAttributesAux, ConfigureWindowAux, ConnectionExt as _, InputFocus, StackMode,
+    ChangeWindowAttributesAux, ConfigureWindowAux, ConnectionExt as _, GrabMode, InputFocus,
+    StackMode,
 };
 use x11rb::rust_connection::RustConnection;
 
@@ -88,6 +89,14 @@ impl Placement for X11Placement {
         window.connect_map({
             let connection = connection.clone();
             move |window| {
+                // The overlay is override-redirect, so the window manager does
+                // not focus it: without this, Escape never reaches the canvas
+                // (seen on XFCE). Grab the keyboard as well, which keeps the
+                // key stream on our window even if focus moves elsewhere.
+                if let Some(xid) = xid_of(window) {
+                    grab_keyboard(&connection, xid);
+                }
+
                 // Once immediately, for the first frame, and once after GTK and
                 // the window manager have had their say.
                 let early = window.clone();
@@ -95,6 +104,7 @@ impl Placement for X11Placement {
                 glib::timeout_add_local_once(Duration::from_millis(50), move || {
                     if let Some(xid) = xid_of(&early) {
                         force_geometry(&early_connection, xid, width, height);
+                        focus(&early_connection, xid);
                     }
                 });
 
@@ -103,8 +113,19 @@ impl Placement for X11Placement {
                 glib::timeout_add_local_once(Duration::from_millis(300), move || {
                     if let Some(xid) = xid_of(&late) {
                         force_geometry(&late_connection, xid, width, height);
+                        focus(&late_connection, xid);
                     }
                 });
+            }
+        });
+
+        window.connect_unrealize({
+            let connection = Rc::clone(&connection);
+            move |_| {
+                // The grab must never outlive the overlay: it would swallow the
+                // keyboard of the whole session.
+                let _ = connection.ungrab_keyboard(x11rb::CURRENT_TIME);
+                let _ = connection.flush();
             }
         });
     }
@@ -123,6 +144,35 @@ fn make_override_redirect(connection: &RustConnection, xid: u32) -> Result<()> {
         .context("focusing the canvas without the window manager")?;
     connection.flush()?;
     Ok(())
+}
+
+/// Give the overlay the input focus even though it is not managed.
+fn focus(connection: &RustConnection, xid: u32) {
+    let _ = connection.set_input_focus(InputFocus::PARENT, xid, x11rb::CURRENT_TIME);
+    let _ = connection.flush();
+}
+
+/// Grab the keyboard for the overlay.
+///
+/// `owner_events` is false so key events are reported to the grab window even
+/// when the window manager kept the focus somewhere else. This is what makes
+/// Escape work on a real desktop with an override-redirect canvas.
+fn grab_keyboard(connection: &RustConnection, xid: u32) {
+    match connection.grab_keyboard(
+        false,
+        xid,
+        x11rb::CURRENT_TIME,
+        GrabMode::ASYNC,
+        GrabMode::ASYNC,
+    ) {
+        Ok(cookie) => {
+            if let Err(error) = cookie.reply() {
+                tracing::warn!("could not grab the keyboard for the overlay: {error}");
+            }
+        }
+        Err(error) => tracing::warn!("could not grab the keyboard for the overlay: {error}"),
+    }
+    let _ = connection.flush();
 }
 
 /// The X11 window id behind a GTK window.
