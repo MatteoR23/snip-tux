@@ -13,6 +13,13 @@ use crate::display::Rect;
 #[cfg(feature = "x11")]
 pub mod x11;
 
+/// A fullscreen toplevel, used on Wayland when layer-shell is unavailable.
+pub mod fullscreen;
+
+/// `wlr-layer-shell`, available on KWin and wlroots compositors.
+#[cfg(feature = "wayland")]
+pub mod layer_shell;
+
 /// The window host the canvas runs on.
 pub trait Placement {
     /// Pointer position in desktop coordinates, when it can be read cheaply.

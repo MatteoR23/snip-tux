@@ -167,6 +167,52 @@ pub struct PortalSource {
     next_token: u64,
 }
 
+/// Whether the desktop portal is installed and reachable on the session bus.
+///
+/// The portal is D-Bus activated, so a missing owner is not conclusive: ask for
+/// activation, then check the name. Every failure is `false`, not an error:
+/// this is a capability probe.
+pub fn available() -> bool {
+    let Ok(connection) = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) else {
+        return false;
+    };
+
+    let start = glib::Variant::tuple_from_iter([PORTAL_NAME.to_variant(), 0u32.to_variant()]);
+    let _ = connection.call_sync(
+        Some("org.freedesktop.DBus"),
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus",
+        "StartServiceByName",
+        Some(&start),
+        None,
+        gio::DBusCallFlags::NONE,
+        3000,
+        gio::Cancellable::NONE,
+    );
+
+    let name = glib::Variant::tuple_from_iter([PORTAL_NAME.to_variant()]);
+    connection
+        .call_sync(
+            Some("org.freedesktop.DBus"),
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus",
+            "NameHasOwner",
+            Some(&name),
+            None,
+            gio::DBusCallFlags::NONE,
+            1000,
+            gio::Cancellable::NONE,
+        )
+        .ok()
+        .and_then(|reply| {
+            reply
+                .get::<(bool,)>()
+                .map(|(owned,)| owned)
+                .or_else(|| reply.get::<bool>())
+        })
+        .unwrap_or(false)
+}
+
 impl PortalSource {
     /// Connect to the session bus. The portal is started on demand.
     pub fn connect() -> Result<Self> {

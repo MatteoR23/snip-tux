@@ -19,6 +19,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ca-certificates \
+        file \
         dbus-x11 \
         xvfb \
         xauth \
@@ -30,6 +31,7 @@ RUN apt-get update \
         xdg-desktop-portal-kde \
         libgtk-4-1 \
         libadwaita-1-0 \
+        libgtk4-layer-shell0 \
         libgl1-mesa-dri \
         libglx-mesa0 \
         libegl1 \

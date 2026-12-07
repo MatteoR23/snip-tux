@@ -14,23 +14,55 @@ pub mod state;
 pub use canvas::Outcome;
 pub use state::{Phase, Selection, SelectionMode};
 
-/// Show the selection canvas on X11 and block until the user decides.
+/// Show the selection canvas and block until the user decides.
 ///
-/// The state machine and the drawing live in [`canvas`]; this is the X11 entry
-/// point the application uses. Wayland will call [`canvas::select`] with the
-/// fullscreen placement instead (G5).
-#[cfg(feature = "x11")]
+/// The state machine and the drawing live in [`canvas`]; this chooses the host:
+/// layer-shell on Wayland compositors that support it (KWin), a fullscreen
+/// toplevel on the others (GNOME), and the virtual-desktop window on X11.
 pub fn select(
     initial: SelectionMode,
     frames: &[crate::capture::Frame],
     candidates: &[crate::windows::WindowInfo],
 ) -> anyhow::Result<Outcome> {
-    canvas::select(
-        initial,
-        frames,
-        candidates,
-        &place::x11::X11Placement::connect(),
-    )
+    #[cfg(feature = "wayland")]
+    {
+        if gtk4_layer_shell::is_supported() {
+            return canvas::select(
+                initial,
+                frames,
+                candidates,
+                &place::layer_shell::LayerShellPlacement,
+            );
+        }
+        if crate::capture::is_wayland_session() {
+            return canvas::select(
+                initial,
+                frames,
+                candidates,
+                &place::fullscreen::FullscreenPlacement,
+            );
+        }
+    }
+
+    #[cfg(feature = "x11")]
+    {
+        canvas::select(
+            initial,
+            frames,
+            candidates,
+            &place::x11::X11Placement::connect(),
+        )
+    }
+
+    #[cfg(not(feature = "x11"))]
+    {
+        canvas::select(
+            initial,
+            frames,
+            candidates,
+            &place::fullscreen::FullscreenPlacement,
+        )
+    }
 }
 
 /// The output the floating mode bar belongs to.

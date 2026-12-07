@@ -13,7 +13,7 @@ keywords = ["screenshot", "capture", "gtk", "wayland", "x11"]
 categories = ["graphics", "gui"]
 
 [features]
-default = ["x11"]
+default = ["x11", "wayland", "portal"]
 x11 = ["dep:gdk4-x11", "dep:x11rb"]
 wayland = [
     "dep:gdk4-wayland",
@@ -105,7 +105,7 @@ copyright = "2026, MatteoR91 <matteorosada@gmail.com>"
 license-file = ["LICENSE"]
 section = "graphics"
 priority = "optional"
-depends = "libgtk-4-1 (>= 4.18), libadwaita-1-0 (>= 1.7), libc6 (>= 2.41), libtesseract5 (>= 5.3), libleptonica6"
+depends = "libgtk-4-1 (>= 4.18), libadwaita-1-0 (>= 1.7), libgtk4-layer-shell0, libc6 (>= 2.41), libtesseract5 (>= 5.3), libleptonica6"
 recommends = "tesseract-ocr-eng, tesseract-ocr-ita"
 extended-description = """
 Snip Tux is a native screenshot tool for Linux with a workflow inspired by
@@ -118,12 +118,13 @@ Captures open an editor with crop, pen, highlighter, eraser, ruler,
 undo/redo and fit/100% zoom, then go to the clipboard or to disk as PNG,
 JPEG or WebP.
 
-Support starts with X11. OCR reads text from the capture. A global shortcut
-and a tray icon, held by a supervisor that does not initialize GTK, keep the
-tool ready in the background, while every capture runs as a separate process
-that exits when the editor closes. Wayland is planned: KDE and wlroots through
-layer-shell, GNOME through the screenshot portal. GNOME Shell extensions are
-never used.
+X11 and Wayland are supported. On Wayland the desktop is captured through
+the screenshot portal, the overlay is a fullscreen window on GNOME and a
+layer-shell surface on KDE, and no Shell extension is ever used. OCR reads
+text from the capture. A tray icon, held by a supervisor that does not
+initialize GTK, can keep the last capture in the clipboard when no clipboard
+manager is running; every capture runs as a separate process that exits when
+the editor closes.
 """
 assets = [
     ["target/release/snip-tux", "usr/bin/", "755"],

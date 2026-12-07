@@ -139,6 +139,28 @@ editor closes, so image buffers and GTK/GL state are not kept between captures.
   before `gtk_init()`, so the owner is plain `x11rb` and keeps the supervisor
   inside its memory budget.
 
+## Wayland backends
+
+- Selection: the pixel source is chosen at startup. A Wayland session
+  (`XDG_SESSION_TYPE=wayland` or `WAYLAND_DISPLAY`) uses
+  `org.freedesktop.portal.Screenshot`; XWayland also sets `DISPLAY`, so the
+  Wayland check comes first. An X11 session uses `XShm` as before. When neither
+  is available the binary exits 3 with the reason.
+- Overlay: the same `overlay::canvas` runs on three hosts: the virtual-desktop
+  X11 window, a fullscreen `xdg_toplevel` (GNOME), and a `gtk4-layer-shell`
+  overlay surface (KDE). The selection is confined to one output: a Wayland
+  surface cannot receive a drag that leaves it.
+- Window mode is unavailable on Wayland: there is no portable window
+  enumeration and the portal does not expose the target window. The rectangle
+  still frames a window by hand.
+- Clipboard: there is no `SAVE_TARGETS` on Wayland and GDK's Wayland backend
+  does not implement `store_async`. On KDE the supervisor owns the selection
+  with `wayland-client`; on GNOME, without a visible tray, the copy lives while
+  the application is open.
+- Harnesses: `docker/gnome-wayland` runs Mutter's headless backend;
+  `docker/kde-wayland` runs KWin's virtual backend. Both are separate from the
+  release image and are not part of `./docker/run.sh test`.
+
 ## Memory and window lifetime
 
 - One editor keeps the base image (RGBA) plus one cairo surface (ARGB32)

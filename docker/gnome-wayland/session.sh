@@ -79,6 +79,51 @@ dbus-run-session -- bash -eu -c '
     fi
     echo "PASS  --doctor sees Wayland (exit $doctor_code)"
 
+    # End-to-end capture with a deterministic frame. The overlay goes through
+    # the real Wayland placement (fullscreen here); the selection is injected
+    # because a container has no pointer to drag.
+    cat >"$EVIDENCE/app.toml" <<'TOML'
+version = 1
+[after_capture]
+copy = false
+open_editor = false
+auto_save = true
+[save]
+directory = "/evidence"
+[tray]
+enabled = false
+asked = true
+TOML
+    unset DISPLAY
+
+    check_capture() {
+        mode="$1"
+        expected="$2"
+        selection="${3:-}"
+        rm -f /evidence/Snip*.png
+        if [ -n "$selection" ]; then
+            SNIP_TUX_TEST_FRAME=1 SNIP_TUX_TEST_SELECTION="$selection" \
+                "$APP" "$mode" --no-editor --config "$EVIDENCE/app.toml" \
+                >>"$EVIDENCE/app.log" 2>&1
+        else
+            SNIP_TUX_TEST_FRAME=1 "$APP" "$mode" --no-editor \
+                --config "$EVIDENCE/app.toml" >>"$EVIDENCE/app.log" 2>&1
+        fi
+        saved="$(ls -t /evidence/Snip*.png 2>/dev/null | head -n 1 || true)"
+        if [ -z "$saved" ]; then
+            echo "FAIL  $mode: no capture saved"
+            exit 1
+        fi
+        if ! file "$saved" | grep -q "$expected"; then
+            echo "FAIL  $mode: $(file "$saved")"
+            exit 1
+        fi
+        echo "PASS  $mode: $expected"
+    }
+
+    check_capture --fullscreen "1280 x 720"
+    check_capture --rect "400 x 300" "100,100,400,300"
+
     # No GNOME Shell means no org.gnome.Shell.Screenshot: the compositor
     # screenshot and the real portal backend are VM checks in W6. W3/W4 use a
     # fake portal on this bus for the pixel-source tests.

@@ -21,11 +21,11 @@ use libadwaita as adw;
 use libadwaita::prelude::*;
 
 use crate::autostart;
-use crate::capture::{self, PixelSource, compose_selection};
+use crate::capture::{self, compose_selection};
 use crate::clipboard;
 use crate::clipboard_owner;
 use crate::config::{CaptureMode, Config, EditorConfig, FullscreenScope, SaveFormat};
-use crate::display::virtual_bounds;
+use crate::display::{Output, virtual_bounds};
 use crate::editor::style::StyleSaver;
 use crate::editor::{Document, export, window as editor_window};
 use crate::overlay::{self, SelectionMode};
@@ -281,8 +281,9 @@ fn capturable_windows() -> Vec<windows::WindowInfo> {
 
 /// Capture and compose, without touching GTK application state.
 fn capture(mode: CaptureMode, config: &Config) -> Result<Option<Document>> {
-    let mut source = capture::x11::X11Source::connect()?;
-    let outputs = source.outputs()?;
+    let mut source = capture::connect()?;
+    let frames = source.capture_all()?;
+    let outputs: Vec<Output> = frames.iter().map(|frame| frame.output.clone()).collect();
     let bounds = virtual_bounds(&outputs).context("the display reports no outputs")?;
     tracing::debug!(outputs = outputs.len(), ?bounds, "capturing");
 
@@ -297,20 +298,26 @@ fn capture(mode: CaptureMode, config: &Config) -> Result<Option<Document>> {
                     .unwrap_or(bounds),
             };
 
-            let frames = source.capture_all()?;
-            tracing::debug!(frames = frames.len(), "captured for fullscreen");
             let composition = compose_selection(&frames, &outputs, selection)
                 .context("the fullscreen selection does not overlap any output")?;
             Ok(Some(Document::from_composition(composition)))
         }
         CaptureMode::Window | CaptureMode::Rectangle | CaptureMode::Freeform => {
-            let frames = source.capture_all()?;
-
-            // Always read the window list, not just when the capture starts in
-            // window mode: the floating bar can switch to it afterwards, and an
-            // empty list would make that switch silently useless.
-            let candidates = capturable_windows();
+            let wayland = capture::is_wayland_session();
+            // Wayland has no portable window enumeration: the candidates are an
+            // X11-only provider. The overlay still lets the user frame the
+            // window by hand.
+            let candidates = if wayland {
+                Vec::new()
+            } else {
+                capturable_windows()
+            };
             if mode == CaptureMode::Window && candidates.is_empty() {
+                if wayland {
+                    anyhow::bail!(
+                        "window mode is not available on Wayland: select the window with the rectangle"
+                    );
+                }
                 anyhow::bail!(
                     "window mode found no capturable windows: the window manager \
                      must support EWMH (_NET_CLIENT_LIST)"

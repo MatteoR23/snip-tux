@@ -86,27 +86,6 @@ fn env_or_unknown(key: &str) -> String {
     std::env::var(key).unwrap_or_else(|_| "unknown".to_owned())
 }
 
-fn is_wayland_session() -> bool {
-    std::env::var("XDG_SESSION_TYPE")
-        .map(|value| value.eq_ignore_ascii_case("wayland"))
-        .unwrap_or(false)
-        || std::env::var_os("WAYLAND_DISPLAY").is_some()
-}
-
-fn is_gnome_wayland() -> bool {
-    if !is_wayland_session() {
-        return false;
-    }
-
-    let desktop = [
-        std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default(),
-        std::env::var("XDG_SESSION_DESKTOP").unwrap_or_default(),
-    ]
-    .join(":");
-
-    desktop.to_ascii_lowercase().contains("gnome")
-}
-
 fn doctor(config_path: &Path) -> ExitCode {
     println!("snip-tux {}", env!("CARGO_PKG_VERSION"));
     println!("session: {}", env_or_unknown("XDG_SESSION_TYPE"));
@@ -133,6 +112,10 @@ fn doctor(config_path: &Path) -> ExitCode {
         cfg!(feature = "wayland"),
         cfg!(feature = "portal")
     );
+    match snip_tux::capture::backend() {
+        Ok(backend) => println!("backend: {}", backend.name()),
+        Err(error) => println!("backend: unavailable ({error:#})"),
+    }
 
     match Config::load(config_path) {
         Ok(config) => {
@@ -168,14 +151,6 @@ fn doctor(config_path: &Path) -> ExitCode {
             println!("config: {} (error)", config_path.display());
             eprintln!("{error:#}");
         }
-    }
-
-    if is_gnome_wayland() {
-        eprintln!(
-            "error: GNOME Wayland is not supported: the shell does not allow \
-             third-party screen capture or a selection overlay."
-        );
-        return ExitCode::from(UNSUPPORTED_EXIT_CODE);
     }
 
     ExitCode::SUCCESS
@@ -272,11 +247,11 @@ fn main() -> ExitCode {
         return doctor(&config_path);
     }
 
-    if is_gnome_wayland() {
+    if let Err(error) = snip_tux::capture::backend() {
         eprintln!(
-            "error: GNOME Wayland is not supported: the shell does not allow \
-             third-party screen capture or a selection overlay.\n\
-             Use an X11 session or GNOME's built-in screenshot tool."
+            "error: {error:#}\n\
+             Use an X11 session, or install xdg-desktop-portal with the backend \
+             for your desktop and run inside a Wayland session."
         );
         return ExitCode::from(UNSUPPORTED_EXIT_CODE);
     }

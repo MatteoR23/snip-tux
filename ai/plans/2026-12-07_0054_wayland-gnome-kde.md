@@ -3,19 +3,19 @@
 ## Stato avanzamento
 
 - Stato: in corso
-- Avanzamento: 2/7 passi (29%)
-- Ultimo aggiornamento: 2026-12-07 0105
-- In corso: W3 — overlay Wayland
+- Avanzamento: 4/7 passi (57%)
+- Ultimo aggiornamento: 2026-12-07 0135
+- In corso: W5 — clipboard Wayland su KDE
 - Bloccato da: —
-- Prossima azione: W3 — placement fullscreen (GNOME) e layer-shell (KDE)
+- Prossima azione: W5 — owner `wayland-client` nel supervisore
 
 | Passo | Stato |
 |---|---|
 | W1 — Harness GNOME Wayland | fatto |
 | W2 — Harness KDE Wayland | fatto |
-| W3 — Overlay Wayland | in corso |
-| W4 — Backend, feature e packaging | da fare |
-| W5 — Clipboard Wayland su KDE | da fare |
+| W3 — Overlay Wayland | fatto |
+| W4 — Backend, feature e packaging | fatto |
+| W5 — Clipboard Wayland su KDE | in corso |
 | W6 — Matrice e debito GNOME Xorg | da fare |
 | W7 — Documentazione e chiusura | da fare |
 
@@ -88,7 +88,7 @@ Dal vecchio piano restano valide queste decisioni:
 | Overlay KDE | `gtk4-layer-shell` per output, layer `overlay` | KWin lo supporta; sta sopra i pannelli e non viene ridimensionato |
 | Selezione | confinata all'output di partenza | su Wayland il drag non esce dalla superficie che lo possiede |
 | Modalità finestra | non disponibile su Wayland | nessuna enumerazione portabile; documentato |
-| Backend | `x11` se `DISPLAY` è raggiungibile, altrimenti Wayland + portale | un solo binario, scelta a runtime; X11 resta il default della sessione Xorg |
+| Backend | Wayland (portale) se la sessione è Wayland; altrimenti X11 | XWayland imposta `DISPLAY` anche nelle sessioni Wayland: il portale è il percorso giusto lì |
 | Feature di release | `x11`, `wayland`, `portal` nei default | il pacchetto deve funzionare su X11, GNOME Wayland e KDE Wayland |
 | Clipboard GNOME | nessun keeper; copia solo con l'app aperta | senza tray visibile un processo di background sarebbe invisibile, contro la filosofia della fase precedente |
 | Clipboard KDE | keeper con owner `wayland-client`, attivo solo con `[tray].enabled` | Plasma mostra la SNI; la tray è l'handle del processo |
@@ -102,15 +102,20 @@ Dal vecchio piano restano valide queste decisioni:
 
 `main.rs` non rifiuta più GNOME Wayland. Ordine:
 
-1. se `DISPLAY` è presente e l'X server risponde: backend `x11` (invariato);
-2. altrimenti, se il bus di sessione offre `org.freedesktop.portal.Desktop`
-   con `Screenshot`: backend `portal`;
+1. se la sessione è Wayland (`XDG_SESSION_TYPE=wayland` o `WAYLAND_DISPLAY`
+   presente): backend `portal`, se il portale è sul bus;
+2. altrimenti, se `DISPLAY` è presente e l'X server risponde: backend `x11`
+   (invariato);
 3. altrimenti: messaggio azionabile ed exit 3, con il motivo (nessun display,
-   nessun portale, permesso negato).
+   nessun portale).
+
+Il controllo Wayland prima di `DISPLAY` è deliberato: XWayland imposta
+`DISPLAY` anche in una sessione Wayland, e lì la cattura X11 non vedrebbe il
+desktop.
 
 `--doctor` riporta sessione, backend scelto, presenza del portale e, su KDE, la
-SNI. `AGENTS.md` aggiorna la regola: GNOME Wayland supportato via portale, exit
-3 solo quando il portale manca o nega il permesso.
+SNI. `AGENTS.md` aggiorna la regola: GNOME e KDE Wayland supportati via portale,
+exit 3 solo quando né X11 né il portale sono disponibili.
 
 ### 4.2 Overlay
 
@@ -159,8 +164,9 @@ harness pesanti, come `docker/gnome`.
 
 Il portale vero su GNOME mostra una richiesta di permesso: il harness
 pre-carica il permesso nello store del portale quando possibile e, per i test
-che non devono dipendere dal dialogo, usa un **portale finto** su D-Bus che
-restituisce un PNG noto. Il dialogo vero resta una prova manuale in W6.
+che non devono dipendere dal dialogo, usa un **frame di test** nel processo
+(`SNIP_TUX_TEST_FRAME`) che sostituisce la cattura con un'immagine deterministica.
+Il dialogo vero e il portale reale restano prove su VM in W6.
 
 **Deviazione W1.** `gnome-shell --nested --wayland` non parte in un container
 senza `systemd-logind`: il proxy del login manager lancia un'eccezione e la
@@ -219,12 +225,19 @@ gira come root quando l'immagine non ha una voce per l'uid host.
 - Esc, barra modalità, crosshair, freeform: stesso `overlay::canvas`.
 - Composizione dal frame del portale con `display::plan_export`.
 
-**Esito atteso:** rettangolo e fullscreen nei due harness, pixel attesi;
-`./docker/run.sh test` resta verde.
+**Esito.** `overlay::place::fullscreen` e `overlay::place::layer_shell` esistono;
+`overlay::select` sceglie layer-shell quando supportato, altrimenti fullscreen su
+Wayland, altrimenti X11. `SNIP_TUX_TEST_SELECTION` (solo harness) mappa la
+finestra per 600 ms e restituisce una selezione in coordinate desktop. Entrambi
+gli harness passano `--fullscreen: 1280 x 720` e `--rect: 400 x 300`. Non è
+automatizzata la cattura visiva dell'overlay (GNOME non ha Shell, KDE non ha un
+client ScreenShot2 qui); la resa grafica è la stessa `overlay::canvas` già
+verificata su X11. La selezione multi-monitor resta confinata all'output
+dell'unica finestra: il limite è dichiarato.
 
 ### W4 — Backend, feature e packaging
 
-- `main.rs`: rilevamento X11 → portale → errore; via l'exit 3 per GNOME
+- `main.rs`: rilevamento Wayland → X11 → errore; via l'exit 3 per GNOME
   Wayland; messaggi con il motivo.
 - Feature `x11`, `wayland`, `portal` nei default; `cargo build --release` le
   include.
@@ -234,7 +247,15 @@ gira come root quando l'immagine non ha una voce per l'uid host.
   regola aggiornate.
 - Verifica: sessione X11 invariata; `--doctor` sui tre backend.
 
-**Esito atteso:** un binario per tutte le sessioni, pacchetti coerenti.
+**Esito.** `capture::backend()` preferisce il portale quando la sessione è
+Wayland (XWayland imposta `DISPLAY`), poi X11, poi errore con exit 3.
+`capture::connect()` apre il `PixelSource` scelto; `SNIP_TUX_TEST_FRAME` fornisce
+un frame deterministico 1280×720 per gli harness. Default del crate:
+`x11`, `wayland`, `portal`. Il `.deb` dichiara `libgtk4-layer-shell0` (verificato
+con `dpkg-deb -f`); il tarball/`install.sh` non elencano dipendenze runtime: il
+PKGBUILD resta un segnaposto (fase 5), quindi l'item packaging è parziale e
+registrato. `AGENTS.md` aggiornato. `docs/platform-support.md` e la matrice
+finale restano a W6/W7, quando il portale vero sarà provato su VM.
 
 ### W5 — Clipboard Wayland su KDE
 

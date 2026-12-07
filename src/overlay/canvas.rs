@@ -13,6 +13,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use gtk4::prelude::*;
@@ -48,6 +49,19 @@ pub fn select(
 ) -> Result<Outcome> {
     let outputs: Vec<_> = frames.iter().map(|frame| frame.output.clone()).collect();
     let bounds = virtual_bounds(&outputs).context("nothing to capture: no outputs")?;
+
+    // Harness hook: a selection in desktop coordinates, applied after the
+    // overlay maps. Never set in normal use; the window still goes through the
+    // real placement and drawing path.
+    let test_selection = std::env::var("SNIP_TUX_TEST_SELECTION")
+        .ok()
+        .and_then(|value| {
+            let parsed = parse_test_selection(&value);
+            if parsed.is_none() {
+                tracing::warn!("invalid SNIP_TUX_TEST_SELECTION: {value}");
+            }
+            parsed
+        });
 
     let canvas = compose_canvas(frames, bounds);
     let (canvas_width, canvas_height) = canvas.dimensions();
@@ -542,6 +556,14 @@ pub fn select(
     // --- placement ----------------------------------------------------
     placement.attach(&window, bounds);
     window.present();
+
+    if let Some(rect) = test_selection {
+        let finish = finish.clone();
+        glib::timeout_add_local_once(Duration::from_millis(600), move || {
+            finish(Outcome::Selected(Confirmed { rect, path: None }));
+        });
+    }
+
     main_loop.run();
 
     let outcome = outcome.borrow_mut().take();
@@ -553,6 +575,19 @@ pub fn select(
             Ok(Outcome::Cancelled)
         }
     }
+}
+
+/// Parse `x,y,width,height` for the harness-only selection hook.
+fn parse_test_selection(value: &str) -> Option<Rect> {
+    let mut parts = value.split(',').map(str::trim);
+    let x = parts.next()?.parse().ok()?;
+    let y = parts.next()?.parse().ok()?;
+    let width: u32 = parts.next()?.parse().ok()?;
+    let height: u32 = parts.next()?.parse().ok()?;
+    if parts.next().is_some() || width == 0 || height == 0 {
+        return None;
+    }
+    Some(Rect::new(x, y, width, height))
 }
 
 /// Move a confirmed selection from canvas coordinates to desktop coordinates.

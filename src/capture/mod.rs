@@ -9,7 +9,7 @@
 //! and it is the only place where the mixed-DPI and rotation rules from
 //! `docs/architecture.md` are applied.
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use image::{GenericImageView, Rgba, RgbaImage, imageops};
 
 use crate::display::{Output, Rect, Transform, plan_export};
@@ -19,6 +19,136 @@ pub mod portal;
 
 #[cfg(feature = "x11")]
 pub mod x11;
+
+/// Whether this process was launched in a Wayland session.
+///
+/// XWayland can set `DISPLAY` even in a Wayland session, so the session type
+/// and the Wayland socket are checked before X11.
+pub fn is_wayland_session() -> bool {
+    std::env::var("XDG_SESSION_TYPE")
+        .map(|value| value.eq_ignore_ascii_case("wayland"))
+        .unwrap_or(false)
+        || std::env::var_os("WAYLAND_DISPLAY").is_some()
+}
+
+/// The pixel backend selected for this launch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Backend {
+    X11,
+    Portal,
+    Test,
+}
+
+impl Backend {
+    pub fn name(self) -> &'static str {
+        match self {
+            Backend::X11 => "x11",
+            Backend::Portal => "portal",
+            Backend::Test => "test",
+        }
+    }
+}
+
+/// Pick the backend without capturing. Used by `--doctor` and before GTK.
+pub fn backend() -> Result<Backend> {
+    if std::env::var_os("SNIP_TUX_TEST_FRAME").is_some() {
+        return Ok(Backend::Test);
+    }
+
+    if is_wayland_session() {
+        #[cfg(feature = "portal")]
+        {
+            if portal::available() {
+                return Ok(Backend::Portal);
+            }
+            bail!("Wayland session detected but xdg-desktop-portal is not available");
+        }
+        #[cfg(not(feature = "portal"))]
+        bail!("Wayland session detected but this build has no portal backend");
+    }
+
+    #[cfg(feature = "x11")]
+    if std::env::var_os("DISPLAY").is_some() && x11rb::connect(None).is_ok() {
+        return Ok(Backend::X11);
+    }
+
+    #[cfg(feature = "portal")]
+    if portal::available() {
+        return Ok(Backend::Portal);
+    }
+
+    bail!("no usable display backend: no X11 display and no desktop portal")
+}
+
+/// Open the pixel source for the selected backend.
+pub fn connect() -> Result<Box<dyn PixelSource>> {
+    match backend()? {
+        Backend::Test => Ok(Box::new(test::TestSource::new())),
+        Backend::X11 => {
+            #[cfg(feature = "x11")]
+            {
+                Ok(Box::new(x11::X11Source::connect()?))
+            }
+            #[cfg(not(feature = "x11"))]
+            bail!("the X11 backend is not built in")
+        }
+        Backend::Portal => {
+            #[cfg(feature = "portal")]
+            {
+                Ok(Box::new(portal::PortalSource::connect()?))
+            }
+            #[cfg(not(feature = "portal"))]
+            bail!("the portal backend is not built in")
+        }
+    }
+}
+
+/// Harness-only pixel source, enabled by `SNIP_TUX_TEST_FRAME`.
+///
+/// It replaces the capture with a deterministic 1280×720 frame so the overlay,
+/// the selection and the export can be exercised in a container without a
+/// compositor screenshot API or a portal permission dialog.
+mod test {
+    use super::*;
+
+    pub struct TestSource;
+
+    impl TestSource {
+        pub fn new() -> Self {
+            Self
+        }
+    }
+
+    impl PixelSource for TestSource {
+        fn capture_all(&mut self) -> Result<Vec<Frame>> {
+            const WIDTH: u32 = 1280;
+            const HEIGHT: u32 = 720;
+
+            let mut rgba = Vec::with_capacity((WIDTH * HEIGHT * 4) as usize);
+            for y in 0..HEIGHT {
+                for x in 0..WIDTH {
+                    rgba.push((x & 0xff) as u8);
+                    rgba.push((y & 0xff) as u8);
+                    rgba.push(0x80);
+                    rgba.push(0xff);
+                }
+            }
+
+            Ok(vec![Frame {
+                output: Output {
+                    name: "test".to_owned(),
+                    logical: Rect::new(0, 0, WIDTH, HEIGHT),
+                    scale: 1.0,
+                    transform: Transform::Normal,
+                    primary: true,
+                },
+                width: WIDTH,
+                height: HEIGHT,
+                rgba,
+            }])
+        }
+    }
+}
 
 /// A captured output frame in RGBA8, in the backend's raw orientation.
 #[derive(Debug, Clone)]

@@ -4,8 +4,8 @@ Snip Tux is a lightweight Windows 11-style screenshot tool for Linux, written in
 0.1 and 0.2 target X11. GNOME Xorg is supported through the X11 backend.
 Wayland is the current target: GNOME Wayland and KDE Wayland through the
 desktop portal, with an overlay over the frozen capture (fullscreen on GNOME,
-layer-shell on KDE), never a Shell extension. Until that path ships, the binary
-exits 3 on GNOME Wayland with an actionable message.
+layer-shell on KDE), never a Shell extension. When neither X11 nor the desktop
+portal is available, the binary exits 3 with an actionable message.
 
 ## Start here
 
@@ -103,8 +103,8 @@ The host may have newer GTK; never rely on it for release behavior.
   `org.freedesktop.portal.Screenshot`, overlay over the frozen capture
   (fullscreen window on GNOME, layer-shell surface on KDE), selection and
   editing unchanged. A GNOME Shell extension is never an option: per-version
-  maintenance is out of scope. Until this path ships, the binary exits 3 on
-  GNOME Wayland with an actionable message.
+  maintenance is out of scope. When neither X11 nor the portal is available,
+  the binary exits 3 with an actionable message.
 - Keep pixel source, overlay host, and window provider separate; do not couple
   X11 and Wayland logic in shared code.
 - Unsafe is allowed only for shm/mmap buffer handling in `src/capture`;
