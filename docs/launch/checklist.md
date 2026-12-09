@@ -4,24 +4,26 @@
 
 - [x] `0.4.0` release notes written.
 - [x] Version bumped in `Cargo.toml`, `Cargo.lock` and AppStream.
-- [ ] `./docker/run.sh test` green.
-- [ ] `.deb` and tarball built and checked.
+- [x] `./docker/run.sh test` green.
+- [x] `.deb` and tarball built and checked.
 - [x] README has at least one overlay screenshot and one editor screenshot.
 - [x] A demo GIF exists and is linked from the README.
 - [x] AppStream has at least two screenshots.
 - [x] Issue template asks for distro, desktop, session type and `--doctor`.
 - [x] Discussions open.
+- [x] GitHub Pages landing page live.
 - [ ] Social card uploaded in GitHub settings.
 - [ ] Five to ten testers invited directly.
 - [ ] Mastodon, Bluesky and X posts published.
 - [ ] Italian communities informed.
-- [ ] Pinned feedback issue opened.
+- [x] `v0.4.0` release published with `.deb`, tarball and checksums.
+- [x] Pinned feedback issue opened.
 - [x] No HN, no r/linux, no press yet.
 
 ## Flathub
 
 - [ ] Manifest builds with `flatpak-builder`.
-- [ ] `cargo-sources.json` generated from `Cargo.lock`.
+- [x] `cargo-sources.json` generated from `Cargo.lock`.
 - [ ] Tesseract and language data available inside the sandbox.
 - [ ] Portal capture works.
 - [ ] Layer-shell tested; fallback documented if blocked.

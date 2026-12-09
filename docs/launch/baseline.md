@@ -47,8 +47,10 @@ automation, not as interest.
 ## After the snapshot
 
 On 2026-12-10 the repository description, homepage, topics, Discussions and
-GitHub Pages were updated. The social preview still has to be uploaded from the
-repository settings; the image is `docs/assets/social-card.png`.
+GitHub Pages were updated. `v0.4.0` was tagged and the release workflow
+published the `.deb` and tarball assets. Feedback issue #1 is pinned. The
+social preview still has to be uploaded from the repository settings; the image
+is `docs/assets/social-card.png`.
 
 ## What success means
 
