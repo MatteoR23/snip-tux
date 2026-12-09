@@ -3,7 +3,7 @@
 # GNOME Wayland test harness.
 #
 # The release environment is docker/Dockerfile; this image exists only to run
-# the application inside a real GNOME Wayland session for the Wayland plan.
+# the application inside a real GNOME Wayland session.
 # The base is the same Debian 13 digest as the release image, so GTK, glibc and
 # the supported floor stay identical; only the desktop stack is added.
 #

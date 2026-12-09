@@ -28,7 +28,7 @@ deb:
 tarball:
 	./docker/run.sh tarball
 
-# GNOME X11 session in a disposable container (support plan, G1)
+# GNOME X11 session in a disposable container
 gnome-x11:
 	./docker/gnome/run.sh
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# KDE Wayland session for the Wayland plan.
+# KDE Wayland session harness.
 #
 # Starts KWin's virtual backend (a real Wayland compositor with no GPU and no
 # physical output), a private session bus and the xdg-desktop-portal stack. The
@@ -96,8 +96,7 @@ dbus-run-session -- bash -eu -c '
     fi
     echo "PASS  xdg-desktop-portal is on the bus"
 
-    # --doctor must see the Wayland session. Exit 3 is still expected until W4
-    # changes the backend detection.
+    # --doctor must see the Wayland session: the check here is the environment.
     set +e
     "$APP" --doctor >"$EVIDENCE/doctor.log" 2>&1
     doctor_code=$?

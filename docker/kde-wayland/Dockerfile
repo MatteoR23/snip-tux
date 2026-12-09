@@ -3,7 +3,7 @@
 # KDE Wayland test harness.
 #
 # The release environment is docker/Dockerfile; this image exists only to run
-# the application inside a real KWin Wayland session for the Wayland plan. The
+# the application inside a real KWin Wayland session. The
 # base is the same Debian 13 digest as the release image, so GTK, glibc and the
 # supported floor stay identical; only the KDE stack is added.
 #

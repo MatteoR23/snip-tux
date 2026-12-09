@@ -3,8 +3,8 @@
 //! The canvas only knows that it needs a window covering `bounds` and that some
 //! pointer position helps anchor the mode bar. Everything else is the host's
 //! job: on X11 the window is override-redirect and moved with `ConfigureWindow`
-//! because GTK4 cannot position a toplevel; on Wayland (G5) the same window is
-//! made fullscreen over the frozen capture.
+//! because GTK4 cannot position a toplevel; on Wayland the same window is made
+//! fullscreen over the frozen capture.
 
 use std::rc::Rc;
 

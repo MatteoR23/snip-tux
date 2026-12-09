@@ -28,8 +28,8 @@ binary and no Electron, Qt, or Python runtime.
 
 \* **Wayland is new in 0.3.0 and still needs testing; it may contain bugs.** The
 code path is exercised by the container harnesses (Mutter headless and KWin
-virtual), but the real-session matrix — the portal permission dialog, the GNOME
-Shell, 2x, multiple monitors, rotation — is still being verified on the lab VMs.
+virtual); the real-session matrix — the portal permission dialog, the GNOME
+Shell, 2x, multiple monitors, rotation — is verified by users in the field.
 Window mode and a selection spanning two monitors are not available on Wayland;
 see [docs/platform-support.md](docs/platform-support.md).
 

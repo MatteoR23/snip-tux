@@ -1,7 +1,6 @@
 # syntax=docker/dockerfile:1
 #
-# Disposable GNOME desktop for the support plan
-# (ai/plans/2026-12-01_0031_gnome-support.md).
+# Disposable GNOME desktop for the X11 harness.
 #
 # This is NOT the release environment: releases are built with the published
 # image in docker/Dockerfile. This container exists to check the application

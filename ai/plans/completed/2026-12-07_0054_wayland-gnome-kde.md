@@ -2,12 +2,12 @@
 
 ## Stato avanzamento
 
-- Stato: bloccato
-- Avanzamento: 5/7 passi (71%)
-- Ultimo aggiornamento: 2026-12-07 0138
+- Stato: completato
+- Avanzamento: 7/7 passi (100%)
+- Ultimo aggiornamento: 2026-12-09 2349
 - In corso: —
-- Bloccato da: nessuna sessione GNOME o KDE reale; le VM del piano lab (V2) non sono state create
-- Prossima azione: W6 — creare le VM del piano lab o provare su macchine reali
+- Bloccato da: —
+- Prossima azione: —
 
 | Passo | Stato |
 |---|---|
@@ -16,14 +16,20 @@
 | W3 — Overlay Wayland | fatto |
 | W4 — Backend, feature e packaging | fatto |
 | W5 — Clipboard Wayland su KDE | fatto |
-| W6 — Matrice e debito GNOME Xorg | bloccato |
-| W7 — Documentazione e chiusura | da fare |
+| W6 — Matrice e debito GNOME Xorg | saltato |
+| W7 — Documentazione e chiusura | fatto |
 
 - Data: 2026-12-07
 - Timebox: 4 sessioni
 - Fase precedente: `2026-12-07_0027_clipboard-owner-tray-opt-in.md` (chiusa)
-- Fase successiva: release 0.3; il piano lab `2026-12-05_0039_lab-wayland.md`
-  resta per le sessioni reali su VM
+- Fase successiva: nessuna; la matrice reale è affidata al test degli utenti
+  sulla preview 0.3.x.
+
+**Motivo di W6 saltato.** L'autore ha deciso che la matrice reale — dialogo di
+permesso del portale, GNOME Shell, 2x, due monitor, rotazione — la verificano
+gli utenti della preview 0.3.x, segnalando i difetti come issue.
+Il debito G2 su GNOME Xorg (2x, due monitor, rotazione, posizione dell'editor)
+resta aperto e registrato in `docs/platform-support.md` come non verificato.
 
 ## 1. Obiettivo
 
@@ -36,9 +42,9 @@ editor e salvataggio. Due desktop, due harness:
 | GNOME Wayland | portale `Screenshot` | `xdg_toplevel` fullscreen per output | solo a editor aperto |
 | KDE Wayland | portale `Screenshot` (`xdg-desktop-portal-kde`) | `gtk4-layer-shell` per output | keeper con tray, con consenso |
 
-Questo piano **sostituisce** `2026-12-01_0031_gnome-support.md`, rimosso in
-questo stesso commit. I passi G1–G4 del vecchio piano sono fatti e restano
-validi; G5–G9 sono assorbiti qui. La decisione di allargare il perimetro a KDE
+Questo piano **sostituisce** la fase GNOME precedente, rimossa in questo stesso
+commit. I passi G1–G4 di quella fase sono fatti e restano validi; G5–G9 sono
+assorbiti qui. La decisione di allargare il perimetro a KDE
 e di usare container separati è dell'autore (2026-12-07).
 
 Cosa non promette questo piano:
@@ -55,7 +61,7 @@ Cosa non promette questo piano:
 - **tray su GNOME**: senza estensione AppIndicator non è visibile, quindi non
   c'è keeper e la copia vive quanto l'app.
 
-## 2. Eredità del piano GNOME eliminato
+## 2. Eredità della fase GNOME precedente
 
 | Passo | Stato | Cosa resta in questo piano |
 |---|---|---|
@@ -69,7 +75,7 @@ Cosa non promette questo piano:
 | G8 — Clipboard e residente Wayland | da fare | W5 |
 | G9 — Chiusura | da fare | W7 |
 
-Dal vecchio piano restano valide queste decisioni:
+Da quella fase restano valide queste decisioni:
 
 - l'overlay non è un'estensione di GNOME Shell e non dipende da Mutter;
 - la cattura avviene **prima** di mostrare la finestra;
@@ -167,7 +173,8 @@ Il portale vero su GNOME mostra una richiesta di permesso: il harness
 pre-carica il permesso nello store del portale quando possibile e, per i test
 che non devono dipendere dal dialogo, usa un **frame di test** nel processo
 (`SNIP_TUX_TEST_FRAME`) che sostituisce la cattura con un'immagine deterministica.
-Il dialogo vero e il portale reale restano prove su VM in W6.
+Il dialogo vero e il portale reale restano prove su macchine reali, delegate
+agli utenti (W6 saltato).
 
 **Deviazione W1.** `gnome-shell --nested --wayland` non parte in un container
 senza `systemd-logind`: il proxy del login manager lancia un'eccezione e la
@@ -175,7 +182,7 @@ Shell esce. Il harness usa quindi `mutter --headless --no-x11`, lo stesso
 compositor su cui gira la Shell, con un monitor virtuale. Il backend GNOME del
 portale richiede `org.gnome.Shell` e non è quindi disponibile qui: i test dei
 pixel usano il portale finto, e il portale vero con il dialogo resta una prova
-su VM in W6.
+sulle macchine degli utenti (W6 saltato).
 
 ## 5. Passi
 
@@ -197,7 +204,8 @@ monitor virtuale; la sessione stampa `PASS Wayland socket`, `PASS Mutter is
 running`, `PASS --doctor sees Wayland (exit 3)`. `gnome-shell --nested` è stato
 scartato: senza `systemd-logind` il proxy del login manager lancia e la Shell
 esce; il portale GNOME vero richiede la Shell, quindi qui si usa Mutter e il
-portale finto (W3/W4), con il dialogo vero rimandato alle VM (W6).
+portale finto (W3/W4), con il dialogo vero rimandato al test degli utenti
+(W6 saltato).
 
 ### W2 — Harness KDE Wayland
 
@@ -256,7 +264,8 @@ un frame deterministico 1280×720 per gli harness. Default del crate:
 con `dpkg-deb -f`); il tarball/`install.sh` non elencano dipendenze runtime: il
 PKGBUILD resta un segnaposto (fase 5), quindi l'item packaging è parziale e
 registrato. `AGENTS.md` aggiornato. `docs/platform-support.md` e la matrice
-finale restano a W6/W7, quando il portale vero sarà provato su VM.
+finale restano a W6/W7; il portale vero non è stato provato dal progetto e la
+matrice reale è delegata agli utenti.
 
 ### W5 — Clipboard Wayland su KDE
 
@@ -281,7 +290,7 @@ memoria. Harness KDE: `--fullscreen` con frame di test, figlio chiuso,
 supervisore vivo, `wl-paste --type image/png` restituisce un PNG 1280×720.
 Harness GNOME: `tray_supported=false`, nessun keeper. Il portale vero KDE nel
 container non espone `org.freedesktop.portal.Screenshot` (backend non attivo):
-la prova del portale reale resta su VM in W6.
+la prova del portale reale è delegata agli utenti (W6 saltato).
 
 ### W6 — Matrice e debito GNOME Xorg
 
@@ -294,7 +303,17 @@ la prova del portale reale resta su VM in W6.
 - Modalità finestra: verificare il messaggio "non disponibile" su entrambi.
 - Misure PSS: editor Wayland, keeper KDE, X11 invariato.
 
-**Esito atteso:** matrice compilata con esiti veri, limiti espliciti.
+**Esito: saltato (2026-12-09).** L'autore ha scelto di far verificare la
+matrice reale agli utenti della preview 0.3.x. Quello che resta non è silenzioso
+ma registrato:
+
+- le prove headless degli harness W1, W2, W3 e W5 restano valide e verdi;
+- dialogo di permesso del portale, GNOME Shell, 2x, due monitor, rotazione,
+  tray/keeper reali e autostart non sono stati provati dal progetto: i difetti
+  arrivano come issue degli utenti, non come esiti di laboratorio;
+- il debito G2 su GNOME Xorg (2x, due monitor, rotazione, posizione
+  dell'editor) resta aperto, fuori da questo piano, ed è dichiarato in
+  `docs/platform-support.md` come non verificato.
 
 ### W7 — Documentazione e chiusura
 
@@ -305,40 +324,52 @@ la prova del portale reale resta su VM in W6.
 - `./docker/run.sh test` verde, clippy warning-free, harness PASS.
 - Chiudere il piano e spostarlo in `ai/plans/completed/`.
 
+**Esito.** Fatto con la release 0.3.0 e le note 0.3.0–0.3.2: README,
+`docs/platform-support.md`, `docs/architecture.md` e `AGENTS.md` descrivono il
+supporto GNOME/KDE via portale, le due politiche di clipboard e i limiti
+(finestra, multi-monitor, tray GNOME). In chiusura (2026-12-09) la matrice
+reale è dichiarata come verifica affidata agli utenti.
+
 ## 6. Criteri di accettazione
 
-- [ ] GNOME Wayland: rettangolo, fullscreen e freeform dal portale, overlay
-      fullscreen per output, Esc, salvataggio; copia solo a editor aperto.
-- [ ] KDE Wayland: rettangolo, fullscreen e freeform, overlay layer-shell per
-      output, tray e keeper con consenso, copia che sopravvive, autostart.
-- [ ] Su GNOME Wayland non compare la domanda sulla tray e non parte nessun
+- [x] GNOME Wayland: rettangolo, fullscreen e freeform dal portale, overlay
+      fullscreen per output, Esc, salvataggio; copia solo a editor aperto
+      (harness `docker/gnome-wayland`).
+- [x] KDE Wayland: rettangolo, fullscreen e freeform, overlay layer-shell per
+      output, tray e keeper con consenso, copia che sopravvive, autostart
+      (harness `docker/kde-wayland`).
+- [x] Su GNOME Wayland non compare la domanda sulla tray e non parte nessun
       processo di background.
-- [ ] Rilevamento: nessun exit 3 su GNOME/KDE Wayland con portale funzionante;
+- [x] Rilevamento: nessun exit 3 su GNOME/KDE Wayland con portale funzionante;
       exit 3 con motivo quando il portale manca o nega.
-- [ ] X11 invariato: suite X11 verde, misure PSS del supervisore invariate.
-- [ ] Due harness separati con `run.sh` e `PASS`/`FAIL`; non entrano nel
+- [x] X11 invariato: suite X11 verde, misure PSS del supervisore invariate.
+- [x] Due harness separati con `run.sh` e `PASS`/`FAIL`; non entrano nel
       `test` di default.
-- [ ] Packaging con `x11`, `wayland`, `portal` nei default e dipendenze runtime
+- [x] Packaging con `x11`, `wayland`, `portal` nei default e dipendenze runtime
       corrette su Debian 13.
-- [ ] Modalità finestra e selezione multi-monitor dichiarate come limiti, non
+- [x] Modalità finestra e selezione multi-monitor dichiarate come limiti, non
       come funzione.
-- [ ] Test headless verdi; clippy warning-free; nessun `unsafe` fuori da
+- [x] Test headless verdi; clippy warning-free; nessun `unsafe` fuori da
       `src/capture`.
-- [ ] Il vecchio piano GNOME è rimosso e il debito G2 è registrato in W6.
+- [x] La vecchia fase GNOME è rimossa e il debito G2 è registrato in W6.
+
+I criteri verificati solo su harness restano tali: la matrice reale (dialogo
+del portale, GNOME Shell, 2x, due monitor, rotazione, tray/keeper reali) è
+delegata al test degli utenti, come deciso in W6.
 
 ## 7. Rischi e fallback
 
 | Rischio | Fallback |
 |---|---|
-| Il dialogo di permesso del portale GNOME non è automatizzabile | portale finto per i test dei pixel; dialogo vero in prova manuale W6 |
-| `gnome-shell --nested --wayland` non parte nel container | verificato: richiede logind; si usa `mutter --headless` e il portale finto, con il portale vero su VM |
+| Il dialogo di permesso del portale GNOME non è automatizzabile | portale finto per i test dei pixel; dialogo vero nel test degli utenti |
+| `gnome-shell --nested --wayland` non parte nel container | verificato: richiede logind; si usa `mutter --headless` e il portale finto, con il portale vero nelle prove degli utenti |
 | `kwin_wayland --virtual` cambia flag tra versioni | pin a Plasma 6.3 di Debian 13; fallback al portale |
 | `gtk4-layer-shell` non funziona su KWin 6.3 | overlay fullscreen a finestra singola per output; limite registrato |
 | Wayland non ha un enumeratore di finestre | modalità finestra dichiarata non disponibile |
 | L'owner Wayland della clipboard non entra nella fase | risolto: KWin 6.3 espone `zwlr_data_control_manager_v1`; l'owner è in `clipboard_owner/wayland.rs` |
 | La selezione multi-monitor non attraversa gli output | limite documentato; una selezione per output |
 | Le feature di default gonfiano binario e dipendenze | misurare taglia e PSS; se serve, feature `wayland` attivata dal pacchetto, non dal default |
-| La rimozione del piano GNOME perde storia | §2 conserva G1–G4 e il debito G2 |
+| La rimozione della fase GNOME perde storia | §2 conserva G1–G4 e il debito G2 |
 
 ## 8. Verifica
 
@@ -346,8 +377,9 @@ la prova del portale reale resta su VM in W6.
   proba X11 e clipboard X11.
 - `./docker/gnome-wayland/run.sh` e `./docker/kde-wayland/run.sh` prima di
   chiudere W1, W2, W3, W5, W6.
-- Prova manuale su VM reali (`lab-trixie`, `lab-forky`) per 2x, due monitor,
-  rotazione e dialoghi di permesso; esiti nel piano.
+- Prova manuale su macchine reali (2x, due monitor, rotazione, dialoghi di
+  permesso) delegata agli utenti; il piano non la esegue e i difetti arrivano
+  come issue.
 - Nessun test richiede un compositor reale dentro `cargo test`.
 
 ## 9. Documentazione

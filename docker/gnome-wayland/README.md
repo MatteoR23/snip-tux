@@ -1,8 +1,8 @@
 # GNOME Wayland session (test harness)
 
 Disposable container with **Mutter's headless backend**: a real GNOME Wayland
-compositor with a virtual monitor and no GPU. It is the automated harness for the
-Wayland plan (`ai/plans/2026-12-07_0054_wayland-gnome-kde.md`).
+compositor with a virtual monitor and no GPU. It is the automated harness for
+the Wayland path on GNOME.
 
 **It is not the release environment.** Releases are built with the published
 image described in `../README.md`; this container only adds the desktop stack so
@@ -13,9 +13,9 @@ the application talks a real Wayland compositor.
 GNOME Shell 48 requires a `systemd-logind` system bus and Xwayland. Neither is
 available in a plain container, and the shell exits on the login-manager proxy.
 Mutter headless is the same compositor the shell runs on: the application sees a
-real Mutter Wayland session. The shell and the real GNOME portal dialog are
-checked on a real session (VM) in W6; this harness uses a fake portal on the same
-bus when a pixel source is needed (W3/W4).
+real Mutter Wayland session. The shell and the real GNOME portal dialog are not
+available in a plain container; this harness uses a fake portal on the same bus
+when a pixel source is needed.
 
 ## Usage
 
@@ -42,9 +42,9 @@ Evidence lands in `docker/gnome-wayland/out/`:
 
 ## What it proves, and what it does not
 
-- Proves: a real Mutter Wayland session starts with a virtual monitor, and the
-  application sees a Wayland session.
-- Does not prove yet: the overlay, the selection and the clipboard; those are
-  W3–W5 of the plan and will add scenarios here.
-- Does not prove: the real GNOME portal (needs the Shell) or its permission
-  dialog; those are VM checks in W6.
+- Proves: a real Mutter Wayland session starts with a virtual monitor, the
+  application sees a Wayland session, and fullscreen and rectangle captures
+  save the expected images through the fake portal.
+- Does not prove: the real GNOME portal (needs the Shell), its permission
+  dialog, the clipboard keeper, 2x, two monitors and rotation; those are field
+  checks on real sessions.

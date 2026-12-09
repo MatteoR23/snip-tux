@@ -3,8 +3,8 @@
 //! This module knows nothing about X11. It builds an undecorated window with
 //! the frozen capture, the dimming layer, the mode bar and the gestures, and
 //! asks a [`Placement`] to put that window on the desktop. X11 tiles one window
-//! over the virtual desktop; the Wayland path (G5) makes the same window
-//! fullscreen over the frozen capture.
+//! over the virtual desktop; the Wayland path makes the same window fullscreen
+//! over the frozen capture.
 //!
 //! The interaction mirrors the Windows 11 Snipping Tool: the capture starts
 //! immediately and a floating bar over the desktop switches between rectangle,

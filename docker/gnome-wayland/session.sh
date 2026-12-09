@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 #
-# GNOME Wayland session for the Wayland plan.
+# GNOME Wayland session harness.
 #
 # Runs Mutter's headless backend: a real GNOME Wayland compositor with a
 # virtual monitor and no GPU. GNOME Shell is not used here because it requires
-# logind (systemd) and Xwayland, which a plain container does not provide; the
-# Shell and the real GNOME portal dialog are checked on a real session (VM) in
-# W6. The application still talks a real Mutter Wayland compositor.
+# logind (systemd) and Xwayland, which a plain container does not provide, so
+# the Shell and the real GNOME portal dialog are not available here. The
+# application still talks a real Mutter Wayland compositor.
 #
 # Usage (inside the container):
 #   session
@@ -65,9 +65,7 @@ dbus-run-session -- bash -eu -c '
     fi
     echo "PASS  Mutter is running (headless, virtual monitor)"
 
-    # --doctor must see the Wayland session. Exit 3 is still expected until W4
-    # changes the backend detection: the check here is the environment, not the
-    # final behaviour.
+    # --doctor must see the Wayland session: the check here is the environment.
     set +e
     "$APP" --doctor >"$EVIDENCE/doctor.log" 2>&1
     doctor_code=$?
@@ -132,9 +130,9 @@ TOML
     check_capture --fullscreen "1280 x 720"
     check_capture --rect "400 x 300" "100,100,400,300"
 
-    # No GNOME Shell means no org.gnome.Shell.Screenshot: the compositor
-    # screenshot and the real portal backend are VM checks in W6. W3/W4 use a
-    # fake portal on this bus for the pixel-source tests.
+    # No GNOME Shell means no org.gnome.Shell.Screenshot: this harness uses a
+    # fake portal on this bus, while the real portal backend is not exercised
+    # here.
 '
 status=$?
 if (( status != 0 )); then

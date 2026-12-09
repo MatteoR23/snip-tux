@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# GNOME X11 session for the support plan.
+# GNOME X11 session harness.
 #
 # Starts Xvfb, a private D-Bus session and Mutter as the window manager, then
 # runs the scenarios against the release binary built with the official image.

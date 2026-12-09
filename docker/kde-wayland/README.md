@@ -2,7 +2,7 @@
 
 Disposable container with KWin's virtual backend running as a real Wayland
 compositor, plus the `xdg-desktop-portal` stack. It is the automated harness for
-the Wayland plan (`ai/plans/2026-12-07_0054_wayland-gnome-kde.md`).
+the Wayland path on KDE.
 
 **It is not the release environment.** Releases are built with the published
 image described in `../README.md`; this container only adds the KDE stack so the
@@ -35,8 +35,8 @@ Evidence lands in `docker/kde-wayland/out/`:
 ## What it proves, and what it does not
 
 - Proves: the virtual KWin Wayland session starts, exposes a Wayland socket,
-  runs the portal, and the application sees a Wayland session.
-- Does not prove yet: the overlay, the layer-shell placement, the tray and the
-  clipboard; those are W3–W5 of the plan and will add scenarios here.
-- The screenshot of the compositor uses KWin's `ScreenShot2` in W3; the first
-  session check is limited to the bus and the Wayland environment.
+  runs the portal, the application sees a Wayland session, fullscreen and
+  rectangle captures save the expected images through layer-shell, and the
+  clipboard keeper survives the capture process.
+- Does not prove: the real KDE portal backend or the real-session matrix (2x,
+  two monitors, rotation); those are field checks on real sessions.

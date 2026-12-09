@@ -1,8 +1,8 @@
 # GNOME X11 session (test harness)
 
 Disposable container with Xvfb + Mutter, used to check the application under a
-real X11 window manager for the GNOME matrix
-(`ai/plans/2026-12-07_0054_wayland-gnome-kde.md`, W6).
+real X11 window manager for the GNOME desktop. Real-session checks (2x, two
+monitors, rotation) are delegated to users.
 
 **It is not the release environment.** Releases are built and tested with the
 published image described in `../README.md`; this container only adds a desktop
@@ -63,5 +63,5 @@ The session script does not start the Shell; this is for the manual pass.
 ## Limits
 
 - Software rendering (`LIBGL_ALWAYS_SOFTWARE=1`), so timings are not meaningful.
-- X11 only: the Wayland path of the plan (G4, G5) needs a real compositor.
+- X11 only: the Wayland path needs a real compositor; use the Wayland harnesses.
 - The screen is 1600x1000; multi-monitor and 2x still need the manual matrix.

@@ -17,7 +17,7 @@
 //!
 //! Acceptance for Phase 0 is the compile check only: `cargo clippy
 //! --all-targets --all-features` builds this example, so the layer-shell API
-//! cannot rot between phases. The manual run is recorded in the plan.
+//! cannot rot. The example is manual-run only.
 
 use std::process::ExitCode;
 use std::time::Duration;

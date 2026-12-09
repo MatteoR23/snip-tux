@@ -7,7 +7,7 @@
 # that do not install on Debian 13. See docs/platform-support.md.
 #
 # The digest is pinned so a rebuilt image cannot silently change the
-# toolchain. Update it deliberately, together with the plan.
+# toolchain. Update it deliberately.
 
 FROM debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
 

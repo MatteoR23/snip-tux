@@ -13,8 +13,9 @@
 | GNOME Xorg | `XGetImage` | full-desktop canvas | EWMH | works via the X11 backend |
 
 * **Wayland is new in 0.3.0 and still needs testing; it may contain bugs.** The
-container harnesses exercise the code path, but the real-session matrix is
-still being verified on the lab VMs.
+container harnesses exercise the code path; the real-session matrix — the
+portal permission dialog, the GNOME Shell, 2x, multiple monitors, rotation — is
+verified by users in the field. Report what breaks.
 
 ## Why the portal, not a Shell extension
 
@@ -31,6 +32,10 @@ neither X11 nor the portal is available the binary exits 3 with the reason.
 
 ## Known limitations
 
+- **Real-session coverage**: the project verifies Wayland and GNOME Xorg in
+  headless harnesses only. The portal permission dialog, the GNOME Shell, 2x,
+  two monitors, rotation and the editor position under GNOME Xorg are checked
+  by users; a defect reported there is a bug to fix, not an expected limit.
 - **X11**: root coordinates are non-negative; negative offsets are a Wayland
   logical-layout concept. 30-bit visuals and HDR are not supported in 0.1.
 - **KDE Wayland**: KWin D-Bus interfaces are available to unsandboxed
@@ -87,6 +92,6 @@ newer distribution would make the `.deb` uninstallable on Debian 13.
 | X11, 2x scale | `GDK_SCALE=2` on Xvfb |
 | GNOME Wayland, code path | `docker/gnome-wayland`: Mutter headless + virtual monitor + test frame |
 | KDE Wayland, code path | `docker/kde-wayland`: KWin virtual + layer-shell + `wlr-data-control` |
-| GNOME/KDE Wayland, real session | lab VMs (`lab-trixie`, `lab-forky`): portal dialog, 2x, two monitors, rotation |
+| GNOME/KDE Wayland, real session | field testing by users of 0.3.x: portal dialog, 2x, two monitors, rotation |
 | wlroots | nested sway/headless sway |
 | Flatpak | clean container on KDE/wlroots and GNOME |
