@@ -78,5 +78,6 @@ with code still runs the whole suite.
 The `## Stato avanzamento` block is mandatory and comes first, before the
 metadata bullets. Its shape and rules are in `AGENTS.md`.
 
-There is no active plan. Closed plans live in [`completed/`](completed/).
-The real-session Wayland matrix is delegated to users of the 0.3.x preview.
+The current plan is
+[2026-12-09_2358_lancio-pubblico-0-4.md](2026-12-09_2358_lancio-pubblico-0-4.md).
+Closed plans live in [`completed/`](completed/).
