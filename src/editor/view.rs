@@ -6,8 +6,9 @@
 //! pointer handling use it, so a stroke lands where the pointer is.
 //!
 //! Annotations are drawn with cairo while editing and rasterized into the image
-//! by [`super::render`] on export. They describe the same strokes, so the two
-//! paths agree on geometry; only antialiasing differs.
+//! by [`super::render`] on export. Both paint a stroke once from the same
+//! `outline`, so the two paths agree on geometry and transparency; only
+//! antialiasing differs.
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -273,6 +274,51 @@ fn surface_from(document: &Document) -> Option<ImageSurface> {
     .ok()
 }
 
+/// Paint one stroke in image coordinates, the way the preview shows it.
+///
+/// Shared with the parity test below, so the preview cannot drift from the
+/// rasterization in [`super::render`] without a test noticing.
+fn paint_stroke(
+    cr: &gtk4::cairo::Context,
+    stroke: &Stroke,
+    scale: f64,
+    offset: (f64, f64),
+    origin: (f64, f64),
+) {
+    let opacity = stroke.opacity;
+    let (r, g, b) = stroke.color.components();
+    cr.set_source_rgba(r, g, b, opacity);
+    cr.set_line_width((f64::from(stroke.width) * scale).max(1.0));
+    cr.set_line_cap(gtk4::cairo::LineCap::Round);
+    cr.set_line_join(gtk4::cairo::LineJoin::Round);
+
+    match stroke.pattern {
+        StrokePattern::Solid => {
+            cr.set_dash(&[], 0.0);
+        }
+        StrokePattern::Dashed => {
+            let (dash, gap) = super::render::dash_lengths(stroke.width);
+            cr.set_dash(&[dash * scale, gap * scale], 0.0);
+        }
+        StrokePattern::Dotted => {
+            let step = super::render::dot_step(stroke.width);
+            // A zero-length dash with round caps is a dot.
+            cr.set_dash(&[0.01, step * scale], 0.0);
+        }
+    }
+
+    for (index, (x, y)) in outline(stroke).iter().enumerate() {
+        let px = offset.0 + (x - origin.0) * scale;
+        let py = offset.1 + (y - origin.1) * scale;
+        if index == 0 {
+            cr.move_to(px, py);
+        } else {
+            cr.line_to(px, py);
+        }
+    }
+    let _ = cr.stroke();
+}
+
 /// Callbacks invoked after an edit, so the window can refresh what depends on
 /// the document: the size line, the undo/redo buttons, the style bar.
 type ChangedCallback = Rc<RefCell<Vec<Box<dyn Fn()>>>>;
@@ -379,47 +425,25 @@ impl Preview {
 
                 // Annotations, translated by the crop origin. The path comes
                 // from `outline`, the same function the exporter rasterizes,
-                // so a shape looks identical in the preview and in the file.
-                let draw = |stroke: &Stroke| {
-                    let opacity = stroke.opacity;
-                    let (r, g, b) = stroke.color.components();
-                    cr.set_source_rgba(r, g, b, opacity);
-                    cr.set_line_width((f64::from(stroke.width) * geometry.scale).max(1.0));
-                    cr.set_line_cap(gtk4::cairo::LineCap::Round);
-                    cr.set_line_join(gtk4::cairo::LineJoin::Round);
-
-                    match stroke.pattern {
-                        StrokePattern::Solid => {
-                            cr.set_dash(&[], 0.0);
-                        }
-                        StrokePattern::Dashed => {
-                            let (dash, gap) = super::render::dash_lengths(stroke.width);
-                            cr.set_dash(&[dash * geometry.scale, gap * geometry.scale], 0.0);
-                        }
-                        StrokePattern::Dotted => {
-                            let step = super::render::dot_step(stroke.width);
-                            // A zero-length dash with round caps is a dot.
-                            cr.set_dash(&[0.01, step * geometry.scale], 0.0);
-                        }
-                    }
-
-                    for (index, (x, y)) in outline(stroke).iter().enumerate() {
-                        let px = geometry.offset.0 + (x - origin_x) * geometry.scale;
-                        let py = geometry.offset.1 + (y - origin_y) * geometry.scale;
-                        if index == 0 {
-                            cr.move_to(px, py);
-                        } else {
-                            cr.line_to(px, py);
-                        }
-                    }
-                    let _ = cr.stroke();
-                };
-
+                // and `paint_stroke` is shared with the parity test, so a
+                // stroke looks identical in the preview and in the file.
                 for stroke in state.document.annotations().items() {
-                    draw(stroke);
+                    paint_stroke(
+                        cr,
+                        stroke,
+                        geometry.scale,
+                        geometry.offset,
+                        (origin_x, origin_y),
+                    );
                 }
                 if let Some(stroke) = state.document.annotations().in_progress() {
-                    draw(stroke);
+                    paint_stroke(
+                        cr,
+                        stroke,
+                        geometry.scale,
+                        geometry.offset,
+                        (origin_x, origin_y),
+                    );
                 }
 
                 // Text layer: the words OCR found, highlighted where the drag
@@ -1180,5 +1204,53 @@ mod tests {
         let cropped = crop(&image, Rect::new(5, 5, 4, 4));
         assert_eq!(cropped.dimensions(), (4, 4));
         assert_eq!(cropped.get_pixel(0, 0).0, [255, 255, 255, 255]);
+    }
+
+    #[test]
+    fn the_preview_and_the_export_paint_the_same_highlighter() {
+        use gtk4::cairo::{Context, Format, ImageSurface};
+
+        // A horizontal highlighter sampled every pixel, like a real drag.
+        let stroke = Stroke {
+            kind: StrokeKind::Highlighter,
+            color: Color::rgb(255, 212, 0),
+            width: 10,
+            pattern: StrokePattern::Solid,
+            points: (20..=100).map(|x| (f64::from(x), 20.0)).collect(),
+            opacity: 0.35,
+        };
+
+        let mut exported = RgbaImage::from_pixel(120, 40, Rgba([255, 255, 255, 255]));
+        crate::editor::render::draw_stroke(&mut exported, &stroke);
+
+        let mut surface = ImageSurface::create(Format::ARgb32, 120, 40).expect("surface");
+        {
+            let cr = Context::new(&surface).expect("context");
+            cr.set_source_rgb(1.0, 1.0, 1.0);
+            let _ = cr.paint();
+            paint_stroke(&cr, &stroke, 1.0, (0.0, 0.0), (0.0, 0.0));
+        }
+        surface.flush();
+
+        let stride = surface.stride() as usize;
+        let data = surface.data().expect("surface data");
+
+        // The interior of the band, away from the caps and the antialiased edge.
+        for y in 16..24u32 {
+            for x in 30..90u32 {
+                let offset = (y as usize) * stride + (x as usize) * 4;
+                let preview = [data[offset + 2], data[offset + 1], data[offset]];
+                let exported = exported.get_pixel(x, y).0;
+
+                for channel in 0..3 {
+                    let difference =
+                        (i32::from(preview[channel]) - i32::from(exported[channel])).abs();
+                    assert!(
+                        difference <= 2,
+                        "pixel ({x}, {y}) channel {channel}: preview {preview:?} vs export {exported:?}"
+                    );
+                }
+            }
+        }
     }
 }

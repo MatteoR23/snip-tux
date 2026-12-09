@@ -8,6 +8,12 @@
 //! A stroke is a chain of round-capped segments. Coverage is computed from the
 //! distance to the segment, which gives a one-pixel antialiased edge without a
 //! dependency.
+//!
+//! The coverage of a whole stroke is accumulated in a mask and composited
+//! **once**: the round caps of consecutive segments overlap, and blending each
+//! segment separately would make a translucent stroke darker at every sample.
+//! Cairo, in the preview, strokes the path in one go; this is the same result
+//! without cairo.
 
 use image::{Rgba, RgbaImage};
 
@@ -25,19 +31,25 @@ pub fn draw_stroke(image: &mut RgbaImage, stroke: &Stroke) {
     let radius = f64::from(stroke.width.max(1)) / 2.0;
     let opacity = stroke.opacity.clamp(0.0, 1.0);
 
+    let Some(mut coverage) = Coverage::new(image.dimensions(), &path, radius) else {
+        return;
+    };
+
     match stroke.pattern {
         StrokePattern::Solid => {
             for segment in path.windows(2) {
-                draw_segment(image, segment[0], segment[1], radius, color, opacity);
+                coverage.add_segment(segment[0], segment[1], radius);
             }
         }
         StrokePattern::Dashed => {
-            draw_dashed(image, &path, radius, color, opacity, stroke.width);
+            draw_dashed(&mut coverage, &path, radius, stroke.width);
         }
         StrokePattern::Dotted => {
-            draw_dotted(image, &path, radius, color, opacity, stroke.width);
+            draw_dotted(&mut coverage, &path, radius, stroke.width);
         }
     }
+
+    coverage.blend_into(image, color, opacity);
 }
 
 /// Dash and gap lengths, derived from the stroke width so the pattern stays
@@ -48,14 +60,7 @@ pub fn dash_lengths(width: u32) -> (f64, f64) {
 }
 
 /// Paint alternating dashes and gaps along the path.
-fn draw_dashed(
-    image: &mut RgbaImage,
-    path: &[(f64, f64)],
-    radius: f64,
-    color: [u8; 3],
-    opacity: f64,
-    width: u32,
-) {
+fn draw_dashed(coverage: &mut Coverage, path: &[(f64, f64)], radius: f64, width: u32) {
     let (dash, gap) = dash_lengths(width);
     let cycle = dash + gap;
     let mut phase = 0.0;
@@ -80,13 +85,10 @@ fn draw_dashed(
             let step = remaining.min(length - offset).max(0.0);
 
             if phase < dash && step > f64::EPSILON {
-                draw_segment(
-                    image,
+                coverage.add_segment(
                     (a.0 + ux * offset, a.1 + uy * offset),
                     (a.0 + ux * (offset + step), a.1 + uy * (offset + step)),
                     radius,
-                    color,
-                    opacity,
                 );
             }
 
@@ -105,14 +107,7 @@ pub fn dot_step(width: u32) -> f64 {
 }
 
 /// Paint round dots at a regular arc-length step.
-fn draw_dotted(
-    image: &mut RgbaImage,
-    path: &[(f64, f64)],
-    radius: f64,
-    color: [u8; 3],
-    opacity: f64,
-    width: u32,
-) {
+fn draw_dotted(coverage: &mut Coverage, path: &[(f64, f64)], radius: f64, width: u32) {
     let step = dot_step(width);
     let mut travelled = 0.0;
     let mut next = 0.0;
@@ -129,7 +124,7 @@ fn draw_dotted(
             let t = (next - travelled) / length;
             let point = (a.0 + dx * t, a.1 + dy * t);
             // A zero-length segment is a disc of the stroke radius.
-            draw_segment(image, point, point, radius, color, opacity);
+            coverage.add_segment(point, point, radius);
             next += step;
         }
 
@@ -144,54 +139,117 @@ pub fn draw_strokes(image: &mut RgbaImage, strokes: &[Stroke]) {
     }
 }
 
-fn draw_segment(
-    image: &mut RgbaImage,
-    a: (f64, f64),
-    b: (f64, f64),
-    radius: f64,
-    color: [u8; 3],
-    opacity: f64,
-) {
-    let (width, height) = image.dimensions();
-    let reach = radius + 1.0;
+/// Antialiased coverage of one stroke, in a box around its path.
+///
+/// Every segment writes the maximum coverage it reaches; the colour is
+/// composited once, by [`Coverage::blend_into`]. That is what cairo does with
+/// a single stroked path, and it keeps a translucent stroke translucent where
+/// its own segments, caps, or later parts overlap.
+struct Coverage {
+    x0: u32,
+    y0: u32,
+    width: u32,
+    height: u32,
+    data: Vec<u8>,
+}
 
-    let min_x = a.0.min(b.0) - reach;
-    let max_x = a.0.max(b.0) + reach;
-    let min_y = a.1.min(b.1) - reach;
-    let max_y = a.1.max(b.1) + reach;
+impl Coverage {
+    /// Allocate a mask around `path`, clipped to the image.
+    fn new(image: (u32, u32), path: &[(f64, f64)], radius: f64) -> Option<Self> {
+        let reach = radius + 1.0;
+        let (image_width, image_height) = image;
+        let (mut min_x, mut min_y) = (f64::INFINITY, f64::INFINITY);
+        let (mut max_x, mut max_y) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
 
-    let left = (min_x.floor().max(0.0) as u32).min(width);
-    let right = (max_x.ceil().max(0.0) as u32).min(width);
-    let top = (min_y.floor().max(0.0) as u32).min(height);
-    let bottom = (max_y.ceil().max(0.0) as u32).min(height);
+        for &(x, y) in path {
+            min_x = min_x.min(x);
+            min_y = min_y.min(y);
+            max_x = max_x.max(x);
+            max_y = max_y.max(y);
+        }
 
-    if left >= right || top >= bottom {
-        return;
+        let left = (min_x - reach).floor().clamp(0.0, f64::from(image_width)) as u32;
+        let top = (min_y - reach).floor().clamp(0.0, f64::from(image_height)) as u32;
+        let right = ((max_x + reach).ceil().clamp(0.0, f64::from(image_width)) as u32).max(left);
+        let bottom = ((max_y + reach).ceil().clamp(0.0, f64::from(image_height)) as u32).max(top);
+
+        if left >= right || top >= bottom {
+            return None;
+        }
+
+        let (width, height) = (right - left, bottom - top);
+        Some(Self {
+            x0: left,
+            y0: top,
+            width,
+            height,
+            data: vec![0; (width * height) as usize],
+        })
     }
 
-    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-    let length_squared = dx * dx + dy * dy;
+    /// Union the coverage of one segment (a zero-length segment is a disc).
+    fn add_segment(&mut self, a: (f64, f64), b: (f64, f64), radius: f64) {
+        let reach = radius + 1.0;
+        let right_edge = self.x0 + self.width;
+        let bottom_edge = self.y0 + self.height;
+        let (origin_x, origin_y) = (f64::from(self.x0), f64::from(self.y0));
 
-    for y in top..bottom {
-        for x in left..right {
-            let point = (f64::from(x) + 0.5, f64::from(y) + 0.5);
+        let min_x = a.0.min(b.0) - reach;
+        let max_x = a.0.max(b.0) + reach;
+        let min_y = a.1.min(b.1) - reach;
+        let max_y = a.1.max(b.1) + reach;
 
-            let distance = if length_squared <= f64::EPSILON {
-                (point.0 - a.0).hypot(point.1 - a.1)
-            } else {
-                let t = (((point.0 - a.0) * dx + (point.1 - a.1) * dy) / length_squared)
-                    .clamp(0.0, 1.0);
-                let closest = (a.0 + t * dx, a.1 + t * dy);
-                (point.0 - closest.0).hypot(point.1 - closest.1)
-            };
+        let left = (min_x.floor().max(origin_x) as u32).min(right_edge);
+        let right = (max_x.ceil().max(origin_x) as u32).min(right_edge);
+        let top = (min_y.floor().max(origin_y) as u32).min(bottom_edge);
+        let bottom = (max_y.ceil().max(origin_y) as u32).min(bottom_edge);
 
-            let coverage = (radius + 0.5 - distance).clamp(0.0, 1.0);
-            if coverage <= 0.0 {
-                continue;
+        if left >= right || top >= bottom {
+            return;
+        }
+
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let length_squared = dx * dx + dy * dy;
+
+        for y in top..bottom {
+            let row = (y - self.y0) * self.width;
+            for x in left..right {
+                let point = (f64::from(x) + 0.5, f64::from(y) + 0.5);
+
+                let distance = if length_squared <= f64::EPSILON {
+                    (point.0 - a.0).hypot(point.1 - a.1)
+                } else {
+                    let t = (((point.0 - a.0) * dx + (point.1 - a.1) * dy) / length_squared)
+                        .clamp(0.0, 1.0);
+                    let closest = (a.0 + t * dx, a.1 + t * dy);
+                    (point.0 - closest.0).hypot(point.1 - closest.1)
+                };
+
+                let coverage = (radius + 0.5 - distance).clamp(0.0, 1.0);
+                if coverage <= 0.0 {
+                    continue;
+                }
+
+                let value = (coverage * 255.0).round() as u8;
+                let index = (row + (x - self.x0)) as usize;
+                self.data[index] = self.data[index].max(value);
             }
+        }
+    }
 
-            let alpha = coverage * opacity;
-            blend(image, x, y, color, alpha);
+    /// Composite the mask onto the image with one alpha per pixel.
+    fn blend_into(&self, image: &mut RgbaImage, color: [u8; 3], opacity: f64) {
+        for y in 0..self.height {
+            let row = y * self.width;
+            for x in 0..self.width {
+                let coverage = self.data[(row + x) as usize];
+                if coverage == 0 {
+                    continue;
+                }
+
+                let alpha = f64::from(coverage) / 255.0 * opacity;
+                blend(image, self.x0 + x, self.y0 + y, color, alpha);
+            }
         }
     }
 }
@@ -263,6 +321,35 @@ mod tests {
         }
     }
 
+    fn white(width: u32, height: u32) -> RgbaImage {
+        RgbaImage::from_pixel(width, height, Rgba([255, 255, 255, 255]))
+    }
+
+    /// The test colour has blue = 0, so the blue channel measures the alpha
+    /// composited over white.
+    fn alpha_at(image: &RgbaImage, x: u32, y: u32) -> f64 {
+        (255.0 - f64::from(image.get_pixel(x, y)[2])) / 255.0
+    }
+
+    fn max_alpha(image: &RgbaImage) -> f64 {
+        image
+            .pixels()
+            .map(|pixel| (255.0 - f64::from(pixel[2])) / 255.0)
+            .fold(0.0, f64::max)
+    }
+
+    /// A translucent yellow highlighter, among `points`.
+    fn highlighter(points: Vec<(f64, f64)>, width: u32, opacity: f64) -> Stroke {
+        Stroke {
+            kind: StrokeKind::Highlighter,
+            color: Color::rgb(255, 212, 0),
+            width,
+            pattern: StrokePattern::Solid,
+            points,
+            opacity,
+        }
+    }
+
     #[test]
     fn a_pen_stroke_paints_along_its_path() {
         let mut image = RgbaImage::from_pixel(20, 20, Rgba([255, 255, 255, 255]));
@@ -308,6 +395,66 @@ mod tests {
         // Yellow over white: still yellow-ish, but not fully saturated.
         assert!(pixel[2] > 100, "{pixel:?}");
         assert!(pixel[0] == 255);
+    }
+
+    #[test]
+    fn a_dense_highlighter_is_composited_once() {
+        let mut image = white(40, 20);
+        let points: Vec<(f64, f64)> = (0..=38).map(|x| (f64::from(x), 10.0)).collect();
+        draw_stroke(&mut image, &highlighter(points, 10, 0.35));
+
+        // Neighbouring capsules overlap along the whole path: the alpha must
+        // stay at the stroke's own 0.35, not climb towards opaque.
+        assert!((alpha_at(&image, 10, 10) - 0.35).abs() < 0.01);
+        assert!((alpha_at(&image, 30, 10) - 0.35).abs() < 0.01);
+        assert!(max_alpha(&image) < 0.36);
+    }
+
+    #[test]
+    fn a_sparse_highlighter_has_no_beads() {
+        let mut image = white(44, 20);
+        let points = vec![(2.0, 10.0), (14.0, 10.0), (26.0, 10.0), (38.0, 10.0)];
+        draw_stroke(&mut image, &highlighter(points, 10, 0.35));
+
+        // A sample point and the middle between two samples must be identical:
+        // the old rasterizer blended every segment and made the samples darker.
+        assert!((alpha_at(&image, 14, 10) - alpha_at(&image, 20, 10)).abs() < 0.005);
+        assert!((alpha_at(&image, 20, 10) - 0.35).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_self_crossing_highlighter_does_not_darken() {
+        let mut image = white(48, 40);
+        let points = vec![
+            (5.0, 20.0),
+            (43.0, 20.0),
+            (43.0, 8.0),
+            (12.0, 8.0),
+            (12.0, 34.0),
+        ];
+        draw_stroke(&mut image, &highlighter(points, 8, 0.35));
+
+        // The last segment crosses the first at (12, 20): one stroke, one blend.
+        assert!((alpha_at(&image, 12, 20) - alpha_at(&image, 30, 20)).abs() < 0.005);
+        assert!(max_alpha(&image) < 0.36);
+    }
+
+    #[test]
+    fn a_translucent_ellipse_does_not_darken_at_its_vertices() {
+        let mut image = white(80, 60);
+        let ellipse = Stroke {
+            kind: StrokeKind::Ellipse,
+            color: Color::rgb(255, 212, 0),
+            width: 6,
+            pattern: StrokePattern::Solid,
+            points: vec![(10.0, 10.0), (70.0, 50.0)],
+            opacity: 0.4,
+        };
+        draw_stroke(&mut image, &ellipse);
+
+        // 128 segments meet at every vertex; blending each one would push the
+        // alpha towards 0.9 instead of the 0.4 the stroke declares.
+        assert!(max_alpha(&image) < 0.41);
     }
 
     #[test]

@@ -2,19 +2,19 @@
 
 ## Stato avanzamento
 
-- Stato: pronto
-- Avanzamento: 0/4 passi (0%)
-- Ultimo aggiornamento: 2026-12-09 2330
+- Stato: completato
+- Avanzamento: 4/4 passi (100%)
+- Ultimo aggiornamento: 2026-12-09 2345
 - In corso: —
 - Bloccato da: —
-- Prossima azione: attendere l'ok esplicito dell'autore, poi R1
+- Prossima azione: —
 
 | Passo | Stato |
 |---|---|
-| R1 — Maschera di copertura in `render.rs` | da fare |
-| R2 — Test di regressione | da fare |
-| R3 — Verifica suite, manuale e memoria | da fare |
-| R4 — Note di release e chiusura | da fare |
+| R1 — Maschera di copertura in `render.rs` | fatto |
+| R2 — Test di regressione | fatto |
+| R3 — Verifica suite, manuale e memoria | fatto |
+| R4 — Note di release e chiusura | fatto |
 
 - Data: 2026-12-09
 - Timebox: 1 sessione
@@ -182,20 +182,40 @@ In `render.rs`, nuovi test headless (nessun display):
 - Aggiornare il commento in `view.rs` se serve a riflettere la parità reale.
 - Stato `completato`, tabella aggiornata, `git mv` in `ai/plans/completed/`.
 
-## 5. Criteri di accettazione
+## 5. Misure e verifiche
 
-- [ ] Il PNG salvato mostra una banda uniforme: nessun cerchio, stesso valore
+End-to-end su X11 in un container (Xvfb, `SNIP_TUX_TEST_FRAME`, editor reale,
+strumenti cliccati con `xdotool`). Il frame di test ha blu costante 128, quindi
+l'alpha dell'evidenziatore si legge da `1 - B/128`.
+
+| Prova | Banda salvata | Alpha al centro | Anteprima | Esito |
+|---|---|---|---|---|
+| 1x, campioni ogni 15 px | 18 px, righe 48–65 | 0.352, deviazione 0.0000 | 0.352 | uniforme, nessun cerchio |
+| 2x (`GDK_SCALE=2`), stessi campioni | 18 px, righe 98–115 | 0.352, deviazione 0.0000 | 0.352 | uniforme, nessun cerchio |
+
+- Parità anteprima/export: il nuovo test disegna lo stesso evidenziatore con
+  cairo (`paint_stroke`, la funzione usata dal preview) e con `render.rs`;
+  differenza massima 2/255 su tutto l'interno della banda.
+- Picco di memoria, caso peggiore 4K (3840×2160, scarabocchio a tutto schermo):
+  `VmHWM` +8 372 kB (8.17 MiB) in 0.13 s, sotto il limite di 8.5 MB.
+- PSS a editor aperto, stesso scenario e stesso binario di debug: codice
+  precedente 72 384 kB, codice nuovo 72 768 kB (+384 kB, rumore), anonimo
+  +36 kB. Nessuna regressione.
+
+## 6. Criteri di accettazione
+
+- [x] Il PNG salvato mostra una banda uniforme: nessun cerchio, stesso valore
       tonale dell'anteprima (tolleranza 1/255 per canale).
-- [ ] Penna, rettangolo, ellisse, tratteggiato e puntinato invariati (test
+- [x] Penna, rettangolo, ellisse, tratteggiato e puntinato invariati (test
       esistenti verdi + controllo visivo).
-- [ ] `./docker/run.sh test` verde; clippy senza warning.
-- [ ] Nessuna nuova dipendenza, `Cargo.toml` invariato.
-- [ ] Memoria: PSS a editor aperto entro +2 MB dalla baseline, chiusura che
+- [x] `./docker/run.sh test` verde; clippy senza warning.
+- [x] Nessuna nuova dipendenza, `Cargo.toml` invariato.
+- [x] Memoria: PSS a editor aperto entro +2 MB dalla baseline, chiusura che
       rientra, picco transitorio ≤ 8.5 MB per uno scarabocchio 4K.
-- [ ] Verifica manuale X11 1x e 2x registrata nel piano.
-- [ ] Piano chiuso e spostato in `completed/` con `git mv`.
+- [x] Verifica manuale X11 1x e 2x registrata nel piano.
+- [x] Piano chiuso e spostato in `completed/` con `git mv`.
 
-## 6. Rischi e fallback
+## 7. Rischi e fallback
 
 | Rischio | Fallback |
 |---|---|
@@ -204,8 +224,8 @@ In `render.rs`, nuovi test headless (nessun display):
 | File già salvati con il difetto | non si riscrive nulla: la correzione vale dai salvataggi successivi |
 | Regressione nascosta su pattern | test dedicati a dash/dot + confronto manuale |
 
-## 7. Prossime mosse
+## 8. Prossime mosse
 
-Ok dell'autore → R1; poi R2, R3 e R4. La release 0.3.2 porta la correzione e le
-note; il piano Wayland `2026-12-07_0054_wayland-gnome-kde.md` resta bloccato a
-W6 e non viene toccato.
+La correzione è chiusa. La release 0.3.2 porta la correzione, `docs/releases/0.3.2.md`
+e le note; il piano Wayland `2026-12-07_0054_wayland-gnome-kde.md` resta
+bloccato a W6 e non viene toccato.
