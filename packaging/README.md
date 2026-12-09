@@ -1,17 +1,18 @@
 # Packaging
 
-Release channels:
+Release channels for 0.4:
 
-| Channel | Version | Notes |
+| Channel | Status | Notes |
 |---|---|---|
-| Arch PKGBUILD | 0.1 | built on Arch, no container needed |
-| Debian `.deb` | 0.1 | built in Debian 13 for the correct glibc floor |
-| tarball | 0.1 | binary + assets + `install.sh`, amd64/arm64 |
-| Flatpak | 0.2 | portal-only build, after Wayland support |
+| Debian `.deb` | released | Built in Debian 13 for the correct glibc floor |
+| tarball | released | Binary + assets + `install.sh`, amd64/arm64 |
+| Flatpak | draft | Portal-first build; see `packaging/flatpak/` |
+| Arch PKGBUILD | in repository | Build with `makepkg -si`; not submitted to AUR |
+| AppImage | not planned | GTK4 bundling is large and duplicates Flatpak |
 
-0.3.0 adds Wayland. The Debian package now depends on `libgtk4-layer-shell0`;
-an Arch package needs `gtk4-layer-shell`. The PKGBUILD is still Phase 5.
-| AppImage | 0.3+ | best effort; GTK4 bundling is large |
+The Debian package depends on `libgtk4-layer-shell0`; an Arch package needs
+`gtk4-layer-shell`. The Flatpak bundles the libraries it needs and uses the
+desktop portal for the capture.
 
 ## Identity
 
@@ -20,7 +21,7 @@ an Arch package needs `gtk4-layer-shell`. The PKGBUILD is still Phase 5.
 - Maintainer: `MatteoR91 <matteorosada@gmail.com>`
 - License: `GPL-3.0-or-later`
 
-## 0.1 assets
+## Assets
 
 - `data/io.github.MatteoR23.SnipTux.desktop`
 - `data/io.github.MatteoR23.SnipTux.metainfo.xml`
@@ -30,3 +31,17 @@ an Arch package needs `gtk4-layer-shell`. The PKGBUILD is still Phase 5.
 
 There is no GSettings schema, so no `glib-compile-schemas` step and no
 maintainer scripts are required.
+
+## Arch
+
+The PKGBUILD lives in `packaging/arch/`. It builds from the release tarball and
+installs the same assets as the Debian package. It is kept in the repository so
+Arch users can build without waiting for an AUR maintainer.
+
+## Flatpak
+
+The manifest is `packaging/flatpak/io.github.MatteoR23.SnipTux.yml`. It targets
+the GNOME runtime and bundles tesseract and leptonica for OCR. The sandbox is
+portal-first: the capture uses `org.freedesktop.portal.Screenshot`, and the
+tray, autostart and clipboard keeper may behave differently from the native
+package. The release notes list the limits.

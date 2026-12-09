@@ -5,8 +5,8 @@
 //! `leptess`, which links the C library directly.
 //!
 //! Recognition returns both the plain text and the words with their boxes. The
-//! boxes are what lets the editor act like the Windows 11 text actions: the
-//! recognised text stays on the image, and a drag selects the words under it.
+//! boxes are what lets the editor turn the recognised text into a selectable
+//! layer: the text stays on the image, and a drag selects the words under it.
 //!
 //! Recognition is slow enough to freeze an editor, so [`spawn`] runs it on a
 //! worker thread and delivers the result through a channel. Every failure that

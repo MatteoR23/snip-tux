@@ -94,7 +94,7 @@ Pagina 2 — colore personalizzato (`‹` torna alla pagina 1, `×` chiude):
 | Memoria | nessun buffer immagine; gesti con riferimenti deboli; chip condiviso con `queue_draw` |
 
 Perché questo design: la barra tinta orizzontale sotto il piano è il layout del
-selettore di Windows 11, coerente con l'identità dell'app; la larghezza resta
+selettore compatto a due assi, coerente con l'identità dell'app; la larghezza resta
 quella del popover e la crescita in altezza si legge come "si apre il dettaglio",
 non come una nuova finestra.
 
@@ -194,7 +194,7 @@ In `src/editor/style.rs`:
 
 | Rischio | Fallback |
 |---|---|
-| Piano 180×140 poco preciso | è compatto come il flyout di Windows 11; se serve, il popover si allarga a ~260 in una fase successiva |
+| Piano 180×140 poco preciso | è compatto come un flyout; se serve, il popover si allarga a ~260 in una fase successiva |
 | Il click singolo non arriva al `GestureDrag` | `GestureClick` per il press e `GestureDrag` per il trascinamento, come in `overlay/canvas.rs` |
 | Popover ~20 px più alto sulla pagina picker | accettato; in alternativa stack con altezza omogenea |
 | L'hex riscrive il testo mentre digiti | applica solo su Invio/focus-out; aggiornamenti esterni solo a campo non attivo |

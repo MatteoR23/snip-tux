@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Snip Tux is a lightweight Windows 11-style screenshot tool for Linux, written in Rust with GTK4.
+Snip Tux is a lightweight screenshot and annotation tool for Linux, written in Rust with GTK4.
 0.1 and 0.2 target X11. GNOME Xorg is supported through the X11 backend.
 Wayland is the current target: GNOME Wayland and KDE Wayland through the
 desktop portal, with an overlay over the frozen capture (fullscreen on GNOME,

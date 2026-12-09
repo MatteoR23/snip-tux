@@ -6,10 +6,9 @@
 //! over the virtual desktop; the Wayland path makes the same window fullscreen
 //! over the frozen capture.
 //!
-//! The interaction mirrors the Windows 11 Snipping Tool: the capture starts
-//! immediately and a floating bar over the desktop switches between rectangle,
-//! window, fullscreen and freeform without reopening anything. The state
-//! machine lives in [`super::state`].
+//! The capture starts immediately and a floating bar over the desktop switches
+//! between rectangle, window, fullscreen and freeform without reopening
+//! anything. The state machine lives in [`super::state`].
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -32,7 +31,7 @@ pub enum Outcome {
     Cancelled,
 }
 
-/// Accent used for the selection border, the same blue as Snipping Tool.
+/// Accent used for the selection border.
 const ACCENT: (f64, f64, f64) = (0.0, 0.471, 0.831);
 
 /// Show the canvas over `frames` and block until the user selects or cancels.

@@ -33,7 +33,7 @@ refactor della sola UI.
 
 | Voce | Valore |
 |---|---|
-| Apertura | freccia `▾` accanto allo strumento, come Windows 11 |
+| Apertura | freccia `▾` accanto allo strumento, come un flyout compatto |
 | Chiusura | `x` in alto a destra, click fuori, Esc |
 | Popover | uno per strumento, con titolo e valori propri |
 | Strumenti con freccia | Penna, Evidenziatore, Righello, Rettangolo, Ellisse |

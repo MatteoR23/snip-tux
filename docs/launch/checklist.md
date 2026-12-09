@@ -1,0 +1,52 @@
+# Launch checklist
+
+## Soft launch
+
+- [x] `0.4.0` release notes written.
+- [x] Version bumped in `Cargo.toml`, `Cargo.lock` and AppStream.
+- [ ] `./docker/run.sh test` green.
+- [ ] `.deb` and tarball built and checked.
+- [x] README has at least one overlay screenshot and one editor screenshot.
+- [x] A demo GIF exists and is linked from the README.
+- [x] AppStream has at least two screenshots.
+- [x] Issue template asks for distro, desktop, session type and `--doctor`.
+- [x] Discussions open.
+- [ ] Social card uploaded in GitHub settings.
+- [ ] Five to ten testers invited directly.
+- [ ] Mastodon, Bluesky and X posts published.
+- [ ] Italian communities informed.
+- [ ] Pinned feedback issue opened.
+- [x] No HN, no r/linux, no press yet.
+
+## Flathub
+
+- [ ] Manifest builds with `flatpak-builder`.
+- [ ] `cargo-sources.json` generated from `Cargo.lock`.
+- [ ] Tesseract and language data available inside the sandbox.
+- [ ] Portal capture works.
+- [ ] Layer-shell tested; fallback documented if blocked.
+- [ ] Clipboard and tray tested; limits documented.
+- [ ] AppStream screenshots and metadata valid.
+- [ ] PR opened against `flathub/flathub`.
+- [ ] Review comments answered.
+
+## Hard launch
+
+- [ ] Flathub package installable.
+- [ ] `0.4.1` or `0.4.2` published with soft-launch fixes.
+- [ ] Demo video published.
+- [ ] Press kit page live.
+- [ ] Show HN posted on a weekday morning, US Eastern time.
+- [ ] Reddit posts adapted to each community, not copy-pasted.
+- [ ] Press tips sent.
+- [ ] AlternativeTo and LibHunt entries created.
+- [ ] Awesomeness list PRs opened only where the project fits.
+- [ ] Maintainer available to answer comments for 48 hours.
+
+## Weekly review
+
+- [ ] Stars, downloads, Flathub installs, issues and referrers recorded.
+- [ ] Issues triaged and labelled.
+- [ ] Top complaint turned into a fix or a documented limit.
+- [ ] Next release date decided.
+- [ ] No P0 open at the next launch step.

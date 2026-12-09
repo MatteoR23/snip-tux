@@ -1,0 +1,47 @@
+name: Feature request
+description: Suggest a change to the capture flow, the editor or packaging
+title: "feat: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe the problem first, then the change you have in mind. Features
+        that fit the frozen-overlay workflow are easier to accept.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and what gets in the way?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Capture
+        - Overlay
+        - Editor
+        - OCR
+        - Clipboard
+        - Tray or autostart
+        - Packaging
+        - Documentation
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Extra context
+      description: Mockups, links or screenshots are welcome.

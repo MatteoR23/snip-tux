@@ -28,7 +28,7 @@ enum CaptureMode {
 #[command(
     name = "snip-tux",
     version,
-    about = "Lightweight Windows 11-style screenshot tool for Linux",
+    about = "Lightweight screenshot and annotation tool for Linux",
     disable_help_subcommand = true
 )]
 struct Cli {

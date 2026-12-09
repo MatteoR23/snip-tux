@@ -12,24 +12,38 @@
 
   <description>
     <p>
-      Snip Tux is a native screenshot tool for Linux inspired by the Windows 11
-      Snipping Tool.
+      Snip Tux is a native screenshot and annotation tool for Linux with a
+      frozen-screen capture workflow.
     </p>
     <ul>
       <li>Rectangle, window, fullscreen, and freeform capture</li>
+      <li>X11 capture and Wayland through the desktop portal</li>
+      <li>Fullscreen overlay on GNOME and layer-shell on KDE</li>
       <li>Multi-monitor layouts with mixed DPI and rotated outputs</li>
       <li>Capture delay and automatic clipboard copy</li>
       <li>Editor with crop, pen, highlighter, eraser, ruler, and undo/redo</li>
       <li>Save to PNG, JPEG, or WebP with a configurable name template</li>
       <li>OCR from the editor, copied straight to the clipboard</li>
-      <li>Global shortcut and tray icon for a resident capture tool</li>
+      <li>Tray icon and XDG autostart for a resident capture tool</li>
     </ul>
     <p>
-      Support starts with X11; the shortcut and the tray icon are X11-only.
-      Wayland is planned: KDE and wlroots through layer-shell, GNOME through the
-      screenshot portal. GNOME Shell extensions are never used.
+      X11 is the reference path. Wayland is a public beta: GNOME and KDE are
+      supported through the desktop portal, and the real-session matrix is
+      still being tested. Window mode and a selection across two monitors are
+      not available on Wayland. GNOME Shell extensions are never used.
     </p>
   </description>
+
+  <screenshots>
+    <screenshot type="default">
+      <caption>Frozen overlay with the four capture modes</caption>
+      <image type="source" width="1280" height="720">https://matteor23.github.io/snip-tux/assets/overlay-16x9.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Editor with annotations, crop and OCR</caption>
+      <image type="source" width="1280" height="720">https://matteor23.github.io/snip-tux/assets/editor-16x9.png</image>
+    </screenshot>
+  </screenshots>
 
   <launchable type="desktop-id">io.github.MatteoR23.SnipTux.desktop</launchable>
   <provides>
@@ -40,47 +54,65 @@
     <category>Graphics</category>
   </categories>
 
-  <url type="homepage">https://github.com/MatteoR23/snip-tux</url>
+  <url type="homepage">https://matteor23.github.io/snip-tux/</url>
   <url type="bugtracker">https://github.com/MatteoR23/snip-tux/issues</url>
+  <url type="vcs-browser">https://github.com/MatteoR23/snip-tux</url>
+  <url type="contribute">https://github.com/MatteoR23/snip-tux/blob/main/CONTRIBUTING.md</url>
 
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.4.0" date="2026-12-10" type="development">
+      <description>
+        <p>Public beta. The capture and editor behaviour is unchanged from
+        0.3.2; this release adds the launch material, the Flathub manifest and
+        the public documentation.</p>
+        <p>X11 is covered by the headless suite. Wayland is exercised by the
+        container harnesses, and the real-session matrix is delegated to users.
+        Window mode and a selection across two monitors are not available on
+        Wayland.</p>
+      </description>
+    </release>
+    <release version="0.3.2" date="2026-12-09" type="development">
+      <description>
+        <p>Fixes the highlighter: a stroke is composited once from a single
+        coverage mask, so the saved band keeps its translucency and no longer
+        darkens at every sample of the drag.</p>
+      </description>
+    </release>
+    <release version="0.3.1" date="2026-12-07" type="development">
+      <description>
+        <p>No functional changes. The Debian package and the tarball now ship
+        the third-party license notices.</p>
+      </description>
+    </release>
+    <release version="0.3.0" date="2026-12-07" type="development">
+      <description>
+        <p>Adds Wayland on GNOME and KDE through the desktop portal. GNOME uses
+        a fullscreen overlay; KDE uses layer-shell. The clipboard supervisor
+        can keep the selection alive on KDE when the tray is enabled.</p>
+      </description>
+    </release>
     <release version="0.2.2" date="2026-12-05" type="development">
       <description>
         <p>A much lighter resident process, and captures that release their
         memory when the editor closes.</p>
-        <p>The tray icon and the global shortcut moved into a supervisor that
-        does not initialize GTK, so the background process stays around 13 MB
-        instead of 60 MB. Each capture is a separate process that exits when
-        the editor closes; the clipboard is handed to the clipboard manager
-        before it exits.</p>
       </description>
     </release>
     <release version="0.2.1" date="2026-12-04" type="development">
       <description>
-        <p>Editor styles, shapes, a scrolling canvas, and a working tray menu.</p>
-        <p>Pen, highlighter and shapes have colour, width and pattern in a
-        per-tool popover; rectangle and ellipse join the tools; undo and redo
-        follow the history; the canvas pans and zooms past 100%. The tray menu
-        now answers the dbusmenu version 3 group calls used by XFCE.</p>
+        <p>Editor styles, shapes, a scrolling canvas, and a working tray
+        menu.</p>
       </description>
     </release>
     <release version="0.2.0" date="2026-12-03" type="development">
       <description>
         <p>Second development release: OCR, global shortcut, and tray icon.</p>
-        <p>The editor can read the text in a capture and copy it to the
-        clipboard. A global shortcut starts a capture from anywhere on X11 and
-        a StatusNotifierItem tray icon keeps the application resident, with
-        the same capture flow as a normal launch.</p>
       </description>
     </release>
     <release version="0.1.0" date="2026-12-01" type="development">
       <description>
         <p>First development release: X11 capture and editing.</p>
-        <p>Rectangle, window, fullscreen, and freeform capture with a floating
-        mode bar; the editor with crop, pen, highlighter, eraser, ruler,
-        undo/redo, and zoom; clipboard and PNG/JPEG/WebP export.</p>
       </description>
     </release>
   </releases>

@@ -1,0 +1,89 @@
+name: Bug report
+description: Report a capture, overlay, editor or clipboard problem
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please fill in the environment fields; they are
+        the first thing needed to reproduce a capture problem.
+  - type: input
+    id: version
+    attributes:
+      label: Snip Tux version
+      description: Output of `snip-tux --version`.
+      placeholder: "0.4.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: channel
+    attributes:
+      label: Installation channel
+      options:
+        - Debian package
+        - Tarball
+        - Flatpak
+        - Built from source
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: distro
+    attributes:
+      label: Distribution and version
+      placeholder: "Debian 13, Fedora 43, Arch Linux"
+    validations:
+      required: true
+  - type: input
+    id: desktop
+    attributes:
+      label: Desktop and version
+      placeholder: "GNOME 49, Plasma 6.7, XFCE 4.20"
+    validations:
+      required: true
+  - type: dropdown
+    id: session
+    attributes:
+      label: Session type
+      options:
+        - X11
+        - Wayland
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of snip-tux --doctor
+      description: Paste the full output. Remove any personal paths if needed.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Press the shortcut
+        2. Drag a rectangle over ...
+        3. Click ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual result
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots, logs or extra context
+      description: Optional. Do not include private data.

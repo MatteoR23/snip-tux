@@ -1,98 +1,95 @@
 # Snip Tux
 
-A lightweight, native Linux screenshot tool inspired by the Windows 11 Snipping Tool.
-Written in Rust with GTK4 and libadwaita.
+[![CI](https://github.com/MatteoR23/snip-tux/actions/workflows/ci.yml/badge.svg)](https://github.com/MatteoR23/snip-tux/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/MatteoR23/snip-tux?label=release)](https://github.com/MatteoR23/snip-tux/releases)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
 
-> **Status: early development.** 0.3 is the Wayland release: GNOME and KDE
-> through the desktop portal. **Wayland is new and still needs real-session
-> testing; treat it as a preview and report bugs.**
+A native Linux screenshot and annotation tool with a frozen overlay,
+rectangle/window/fullscreen/freeform selection, annotations and OCR.
+Written in Rust with GTK4 and libadwaita, with no Electron, Qt or Python
+runtime.
 
-## Why
+> **0.4 is a public beta.** X11 is covered by the headless test suite; Wayland
+> is exercised by container harnesses, and real-session feedback is what the
+> project needs now. See [platform support](docs/platform-support.md) for the
+> exact limits.
 
-Linux has excellent screenshot utilities, but none reproduces the Snipping Tool
-workflow end to end: a frozen-screen overlay, rectangle /
-window / fullscreen / freeform selection, a delay, automatic copy, and an editor
-with annotations and OCR. Snip Tux aims to fill that gap with a small native
-binary and no Electron, Qt, or Python runtime.
+<p align="center">
+  <img src="docs/assets/demo.gif" alt="Snip Tux: overlay, selection, editor and highlight" width="80%">
+</p>
+<p align="center">
+  <img src="docs/assets/overlay.png" alt="Snip Tux overlay with the rectangle, window, fullscreen and freeform modes" width="49%">
+  <img src="docs/assets/editor-16x9.png" alt="Snip Tux editor with the annotation tools" width="49%">
+</p>
 
-## Platform support
+## Why Snip Tux
 
-| Environment | Status |
-|---|---|
-| X11 (XFCE, KDE X11, i3, GNOME Xorg, ...) | Supported |
-| GNOME Wayland | Supported (0.3)*: portal + fullscreen overlay |
-| KDE Plasma 6 Wayland | Supported (0.3)*: portal + layer-shell |
-| wlroots / niri (sway, Hyprland, labwc, river, wayfire) | Layer-shell where supported, else fullscreen overlay (0.3)* |
-| Flatpak on KDE / wlroots | Planned (portal + rectangle/fullscreen) |
-| Other Wayland without layer-shell | Degraded (fullscreen + editor crop) |
+Most Linux screenshot tools stop at “select a region”. Snip Tux keeps the
+capture flow in one place: a frozen screen, a mode bar that switches between
+four selection modes before the first click, an editor with annotations and
+crop, and OCR that turns the text in the image into a clipboard selection.
 
-\* **Wayland is new in 0.3.0 and still needs testing; it may contain bugs.** The
-code path is exercised by the container harnesses (Mutter headless and KWin
-virtual); the real-session matrix — the portal permission dialog, the GNOME
-Shell, 2x, multiple monitors, rotation — is verified by users in the field.
-Window mode and a selection spanning two monitors are not available on Wayland;
-see [docs/platform-support.md](docs/platform-support.md).
+It is a small native binary. The capture path, the overlay, the editor and the
+tray do not pull in a browser engine or a second GUI toolkit.
 
 ## Features
 
-- Rectangle, window, fullscreen, and freeform capture on X11
-- Wayland (0.3)*: rectangle, fullscreen and freeform on GNOME (fullscreen
-  overlay) and KDE (layer-shell), pixels from the desktop portal
-- On KDE Wayland the background supervisor can keep the copied image through
-  `wlr-data-control`; on GNOME the copy lives while the application is open
-- Window mode and a selection across two monitors are not available on Wayland
-- Multi-monitor virtual desktop, including mixed DPI and rotated outputs
-- Frozen-screen overlay with crosshair, size label, and a floating mode bar
-- Capture delay (3 / 5 / 10 seconds)
-- Automatic copy to clipboard and optional save; when no clipboard manager is
-  running, an opt-in background supervisor keeps the last image alive
-- Editor: scrollable preview with fit/100%/Ctrl+wheel zoom, crop, pen,
-  highlighter and rectangle/ellipse outlines with colour, width and pattern,
-  eraser, ruler, undo/redo
-- OCR from the editor, copied straight to the clipboard
-- StatusNotifierItem tray icon on X11 and KDE Wayland, opt-in at first launch:
-  it is the handle of the background process that keeps the copy when no
-  clipboard manager is running. It never initializes GTK; bind a shortcut in
-  your desktop to `snip-tux`
-- `--resident` starts the tray supervisor; every capture is a separate process
-  that exits when the editor closes. `--no-resident` is accepted for
-  compatibility with scripts
-- At rest the supervisor holds about 26 MB RSS in the test container, the same
-  as before the clipboard owner; a held PNG adds its own size and is released
-  when another app takes the selection
-- "Start at login" in the tray menu, stored as an XDG autostart entry
-- `config.toml` in `~/.config/snip-tux/` (no GSettings, no dconf)
-- CLI flags for scripting and desktop shortcuts
+- Rectangle, window, fullscreen and freeform capture on X11.
+- Wayland through the desktop portal: fullscreen overlay on GNOME,
+  `gtk4-layer-shell` on KDE and other compositors that expose it.
+- Multi-monitor virtual desktop, including mixed DPI and rotated outputs.
+- Capture delay (3 / 5 / 10 seconds).
+- Frozen-screen overlay with crosshair, size label and a floating mode bar.
+- Automatic copy to the clipboard and optional save.
+- Optional background supervisor that keeps the copied image alive when no
+  clipboard manager is running; on KDE Wayland it can use
+  `wlr-data-control`.
+- Editor: scrollable preview, fit/100%/Ctrl+wheel zoom, crop, pen, highlighter,
+  rectangle and ellipse outlines, eraser, ruler, undo and redo.
+- OCR from the editor, copied straight to the clipboard.
+- StatusNotifierItem tray icon on X11 and KDE Wayland, with “Start at login”.
+- `config.toml` in `~/.config/snip-tux/`; no GSettings, no dconf.
+- CLI flags for shortcuts and scripts.
 
-Wayland window mode, multi-monitor selection and the GNOME Shell portal dialog
-are the remaining limits; the harnesses in `docker/gnome-wayland` and
-`docker/kde-wayland` cover the automated path.
+## Install
 
-## Requirements
+### Debian 13
 
-- Linux on amd64 or arm64
-- GTK **4.18+** and libadwaita **1.7+**
-- Rust **1.85.1** and edition 2024 (source builds only)
+```bash
+sudo apt install ./snip-tux_0.4.0-1_amd64.deb
+snip-tux --doctor
+```
 
-The release build environment is a Docker container based on Debian 13; see
-[docs/architecture.md](docs/architecture.md) and `docker/README.md`.
+### Tarball
 
-## Build
+```bash
+tar xf snip-tux-0.4.0-linux-x86_64.tar.gz
+cd snip-tux-0.4.0-linux-x86_64
+sudo ./install.sh              # or: PREFIX=$HOME/.local ./install.sh
+```
 
-The Docker environment is a published image (`ghcr.io/matteor23/snip-tux-dev`),
-pulled on first use and pinned by digest in `docker/image.lock`. Nothing
-rebuilds it.
+### Flathub
+
+The Flathub package is in progress for 0.4. Until it is accepted, use the Debian
+package or the tarball. The Flatpak build is portal-first; sandbox limits are
+documented in the release notes.
+
+### From source
+
+Requirements: GTK 4.18+, libadwaita 1.7+, Rust 1.85.1 and edition 2024.
+
+```bash
+cargo build --release --locked
+```
+
+The reference build environment is the pinned Debian 13 container:
 
 ```bash
 ./docker/run.sh test
 ./docker/run.sh build
 ```
 
-Host build (only for development; the container is the reference):
-
-```bash
-cargo build --release --locked
-```
+Do not use the host GTK version to judge release behaviour.
 
 ## Usage
 
@@ -104,22 +101,86 @@ snip-tux --delay 3       # wait 3 seconds before capturing
 snip-tux --doctor        # environment diagnostics, no display required
 ```
 
-When no capture flag is given, the capture starts in the mode from the
-configuration file. The floating bar over the frozen screen switches between
-rectangle, window, fullscreen and freeform before selecting.
+With no capture flag, the capture starts in the mode from the configuration
+file. The floating bar over the frozen screen switches between rectangle,
+window, fullscreen and freeform before selecting.
+
+Bind `snip-tux` to a desktop shortcut; the application does not need a global
+hotkey daemon. The tray menu can enable “Start at login” through an XDG
+autostart entry.
+
+## Platform support
+
+| Environment | Status |
+|---|---|
+| X11 (XFCE, KDE X11, i3, GNOME Xorg, ...) | Supported |
+| GNOME Wayland | Supported (0.4 beta): portal + fullscreen overlay |
+| KDE Plasma 6 Wayland | Supported (0.4 beta): portal + layer-shell |
+| wlroots / niri (sway, Hyprland, labwc, river, wayfire) | Layer-shell where supported, else fullscreen overlay |
+| Other Wayland without layer-shell | Degraded: fullscreen overlay + editor crop |
+| Flatpak on KDE / wlroots | In progress: portal + rectangle/fullscreen |
+
+The real-session matrix, including the portal permission dialog, the GNOME
+Shell, 2x, multiple monitors and rotation, is being tested by users in the
+field. Report what breaks; a defect reported there is a bug to fix, not an
+expected limitation.
+
+## Limits
+
+- Window mode is not available on Wayland: there is no portable window
+  enumeration and the portal does not expose the target window.
+- A selection cannot span two monitors on Wayland. Each output gets its own
+  overlay and the selection stays on the output where it started.
+- On GNOME Wayland the tray icon is not visible without an AppIndicator
+  extension, so there is no resident keeper; the copy lives while the
+  application is open.
+- The GNOME Shell portal dialog and real-session Wayland behaviour still need
+  field testing.
 
 ## Configuration
 
-Settings live in `${XDG_CONFIG_HOME:-~/.config}/snip-tux/config.toml`.
-See [`data/config.toml.example`](data/config.toml.example). The file is
+Settings live in `${XDG_CONFIG_HOME:-~/.config}/snip-tux/config.toml`. See
+[`data/config.toml.example`](data/config.toml.example). The file is
 hand-editable and comments are preserved when the application updates a value.
+
+## FAQ
+
+**Does it work on Wayland?**
+Yes on GNOME and KDE through the desktop portal. Compositors that expose
+layer-shell get the per-output overlay; the others fall back to a fullscreen
+overlay. Wayland is a public beta.
+
+**Is it a drop-in replacement for Flameshot or Spectacle?**
+No. It is a different workflow: frozen overlay, four modes and an editor with
+OCR. Try it next to the tool you already use.
+
+**Why Rust and GTK4?**
+A small native binary, no Electron runtime, and the same GTK stack used by the
+GNOME desktop.
+
+**Where are my settings?**
+`~/.config/snip-tux/config.toml`.
+
+**Can I use it in a script?**
+Yes. `--rect`, `--window`, `--fullscreen`, `--delay` and `--no-editor` are
+stable enough for shortcuts. `--doctor` prints environment diagnostics.
 
 ## Documentation
 
-- [AGENTS.md](AGENTS.md) — instructions for coding agents and contributors
 - [docs/architecture.md](docs/architecture.md) — backend model and coordinate rules
 - [docs/platform-support.md](docs/platform-support.md) — support matrix and limitations
-- [ai/plans/](ai/plans/) — phase plans, one per development phase
+- [docs/install.md](docs/install.md) — installation per channel
+- [docs/faq.md](docs/faq.md) — longer answers
+- [docs/comparison.md](docs/comparison.md) — how Snip Tux differs
+- [docs/launch/press-kit.md](docs/launch/press-kit.md) — press material
+- [ai/plans/](ai/plans/) — phase plans
+
+## Contributing
+
+Bug reports and feature requests are welcome. Use
+[GitHub Issues](https://github.com/MatteoR23/snip-tux/issues) and include the
+output of `snip-tux --doctor`, your distribution, desktop and session type.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the build and test workflow.
 
 ## License
 

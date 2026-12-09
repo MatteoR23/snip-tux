@@ -194,8 +194,8 @@ pub fn open(
     menu_box.append(&reset_crop);
     menu_box.append(&clear_annotations);
 
-    // Text actions are a first-class action, not a menu entry: the Windows 11
-    // tool keeps them one click away, and so does this strip.
+    // Text actions are a first-class action, not a menu entry: they stay one
+    // click away in this strip.
     tools.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
     let text_action = ui::button(ui::icons::Icon::Text, "Text");
     text_action.add_css_class("flat");

@@ -1,0 +1,36 @@
+# Maintainer: MatteoR91 <matteorosada@gmail.com>
+pkgname=snip-tux
+pkgver=0.4.0
+pkgrel=1
+pkgdesc="A native Linux screenshot and annotation tool"
+arch=('x86_64' 'aarch64')
+url="https://github.com/MatteoR23/snip-tux"
+license=('GPL-3.0-or-later')
+depends=('gtk4' 'libadwaita' 'gtk4-layer-shell' 'tesseract' 'leptonica' 'glibc')
+makedepends=('cargo' 'rust' 'clang' 'pkgconf')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+# Replace SKIP with the release tarball checksum before publishing the package.
+sha256sums=('SKIP')
+
+build() {
+    cd "$pkgname-$pkgver"
+    export CARGO_HOME="$srcdir/cargo"
+    cargo build --release --locked
+}
+
+package() {
+    cd "$pkgname-$pkgver"
+    install -Dm755 target/release/snip-tux "$pkgdir/usr/bin/snip-tux"
+    install -Dm644 data/io.github.MatteoR23.SnipTux.desktop \
+        "$pkgdir/usr/share/applications/io.github.MatteoR23.SnipTux.desktop"
+    install -Dm644 data/io.github.MatteoR23.SnipTux.metainfo.xml \
+        "$pkgdir/usr/share/metainfo/io.github.MatteoR23.SnipTux.metainfo.xml"
+    install -Dm644 data/icons/hicolor/scalable/apps/io.github.MatteoR23.SnipTux.svg \
+        "$pkgdir/usr/share/icons/hicolor/scalable/apps/io.github.MatteoR23.SnipTux.svg"
+    install -Dm644 data/snip-tux.1 "$pkgdir/usr/share/man/man1/snip-tux.1"
+    install -Dm644 data/config.toml.example \
+        "$pkgdir/usr/share/doc/snip-tux/config.toml.example"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/snip-tux/LICENSE"
+    install -Dm644 THIRD-PARTY-LICENSES.md \
+        "$pkgdir/usr/share/doc/snip-tux/THIRD-PARTY-LICENSES.md"
+}

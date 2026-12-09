@@ -1,0 +1,43 @@
+name: Packaging problem
+description: Report a Debian, tarball or Flatpak install problem
+title: "packaging: "
+labels: ["packaging"]
+body:
+  - type: input
+    id: channel
+    attributes:
+      label: Channel
+      placeholder: "Debian .deb, tarball, Flathub, PKGBUILD"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Package version
+      placeholder: "0.4.0-1"
+    validations:
+      required: true
+  - type: input
+    id: distro
+    attributes:
+      label: Distribution and version
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command that failed
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: error
+    attributes:
+      label: Error output
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Extra context

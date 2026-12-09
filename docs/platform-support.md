@@ -5,17 +5,17 @@
 | Environment | Capture | Overlay | Window mode | Status |
 |---|---|---|---|---|
 | X11: XFCE, KDE X11, i3, GNOME Xorg, ... | `XGetImage` + XShm | full-desktop canvas | EWMH | supported since 0.1 |
-| GNOME Wayland | portal screenshot | fullscreen toplevel per output | rectangle only | 0.3* |
-| KDE Plasma 6 Wayland | portal screenshot (KWin backend) | layer-shell per output | rectangle only | 0.3* |
-| wlroots: sway, Hyprland, labwc, river, wayfire; niri | portal screenshot | layer-shell where supported, else fullscreen | rectangle only | 0.3* |
-| Flatpak on KDE / wlroots | portal screenshot | layer-shell / fullscreen | not available (sandbox) | planned |
+| GNOME Wayland | portal screenshot | fullscreen toplevel per output | rectangle only | 0.4 beta* |
+| KDE Plasma 6 Wayland | portal screenshot (KWin backend) | layer-shell per output | rectangle only | 0.4 beta* |
+| wlroots: sway, Hyprland, labwc, river, wayfire; niri | portal screenshot | layer-shell where supported, else fullscreen | rectangle only | 0.4 beta* |
+| Flatpak on KDE / wlroots | portal screenshot | layer-shell / fullscreen | not available (sandbox) | in progress |
 | Other Wayland | portal screenshot | fullscreen | rectangle only | degraded |
 | GNOME Xorg | `XGetImage` | full-desktop canvas | EWMH | works via the X11 backend |
 
-* **Wayland is new in 0.3.0 and still needs testing; it may contain bugs.** The
-container harnesses exercise the code path; the real-session matrix — the
-portal permission dialog, the GNOME Shell, 2x, multiple monitors, rotation — is
-verified by users in the field. Report what breaks.
+* **Wayland is a public beta in 0.4 and still needs testing; it may contain
+bugs.** The container harnesses exercise the code path; the real-session
+matrix — the portal permission dialog, the GNOME Shell, 2x, multiple monitors,
+rotation — is verified by users in the field. Report what breaks.
 
 ## Why the portal, not a Shell extension
 
@@ -37,7 +37,7 @@ neither X11 nor the portal is available the binary exits 3 with the reason.
   two monitors, rotation and the editor position under GNOME Xorg are checked
   by users; a defect reported there is a bug to fix, not an expected limit.
 - **X11**: root coordinates are non-negative; negative offsets are a Wayland
-  logical-layout concept. 30-bit visuals and HDR are not supported in 0.1.
+  logical-layout concept. 30-bit visuals and HDR are not supported.
 - **KDE Wayland**: KWin D-Bus interfaces are available to unsandboxed
   applications only. Flatpak uses the portal path.
 - **Flatpak**: window mode is unavailable because compositor IPC and KWin D-Bus
@@ -92,6 +92,6 @@ newer distribution would make the `.deb` uninstallable on Debian 13.
 | X11, 2x scale | `GDK_SCALE=2` on Xvfb |
 | GNOME Wayland, code path | `docker/gnome-wayland`: Mutter headless + virtual monitor + test frame |
 | KDE Wayland, code path | `docker/kde-wayland`: KWin virtual + layer-shell + `wlr-data-control` |
-| GNOME/KDE Wayland, real session | field testing by users of 0.3.x: portal dialog, 2x, two monitors, rotation |
+| GNOME/KDE Wayland, real session | field testing by users of 0.4.x: portal dialog, 2x, two monitors, rotation |
 | wlroots | nested sway/headless sway |
 | Flatpak | clean container on KDE/wlroots and GNOME |

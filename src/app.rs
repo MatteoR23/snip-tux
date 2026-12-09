@@ -1,9 +1,9 @@
 //! GTK application shell.
 //!
 //! The shell owns the capture flow: capture first, overlay immediately, compose,
-//! then open the editor or copy and quit. Like the Windows 11 Snipping Tool,
-//! there is no launcher window in the way: a single invocation is a single
-//! capture, and the floating bar over the frozen desktop switches the mode.
+//! then open the editor or copy and quit. There is no launcher window in the
+//! way: a single invocation is a single capture, and the floating bar over the
+//! frozen desktop switches the mode.
 //!
 //! Single instance comes from `adw::Application` and the application id, so a
 //! second launch re-activates the running process instead of starting a second
