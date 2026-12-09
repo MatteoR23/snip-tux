@@ -12,7 +12,7 @@ repository.
 The Rust dependency versions are pinned by `Cargo.lock`. The text below is
 copied from the crate archives in the build image.
 
-Snapshot: `snip-tux 0.3.1`.
+Snapshot: `snip-tux 0.3.2`.
 
 ### adler2 2.0.1
 License: 0BSD OR MIT OR Apache-2.0
