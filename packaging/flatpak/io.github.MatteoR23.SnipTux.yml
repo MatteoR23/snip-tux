@@ -72,7 +72,7 @@ modules:
       - install -Dm644 LICENSE /app/share/licenses/snip-tux/LICENSE
       - install -Dm644 THIRD-PARTY-LICENSES.md /app/share/doc/snip-tux/THIRD-PARTY-LICENSES.md
     sources:
-      - type: git
-        url: https://github.com/MatteoR23/snip-tux.git
-        tag: v0.4.0
+      - type: archive
+        url: https://github.com/MatteoR23/snip-tux/archive/refs/tags/v0.4.0.tar.gz
+        sha256: 055ee865c9a5e7c6c79fa8530c1325309a44d1349689b2899ff25197f07b314f
       - cargo-sources.json

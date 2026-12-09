@@ -1,8 +1,8 @@
 # Flatpak
 
 `io.github.MatteoR23.SnipTux.yml` is the Flathub manifest for 0.4. It is a
-draft: it has not been built with `flatpak-builder` yet, and the tag `v0.4.0`
-must exist before it can be used.
+draft: it has not been built with `flatpak-builder` yet. It points at the
+`v0.4.0` release archive, which exists.
 
 ## What the manifest does
 
@@ -53,8 +53,7 @@ flatpak run io.github.MatteoR23.SnipTux --fullscreen
 ## Submit
 
 1. Build and run the checks above.
-2. Replace the `type: git` source with the release archive once the tag exists,
-   or pin the tag to a commit.
-3. Fork `flathub/flathub`, add the manifest and `cargo-sources.json`, and open a
+2. Fork `flathub/flathub`, add the manifest and `cargo-sources.json`, and open a
    pull request from the maintainer account.
-4. Answer the review comments; keep the repository manifest in sync.
+3. Answer the review comments; keep the repository manifest in sync.
+4. When a new release is cut, update the archive URL and checksum.
