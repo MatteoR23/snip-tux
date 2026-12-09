@@ -12,6 +12,7 @@ Terminal=false
 Categories=Graphics;
 Keywords=screenshot;snip;capture;annotate;screen;
 StartupNotify=true
+StartupWMClass=snip-tux
 Actions=SnipRect;SnipWindow;SnipFullscreen;
 
 [Desktop Action SnipRect]
