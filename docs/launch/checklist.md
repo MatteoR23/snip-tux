@@ -29,7 +29,8 @@
 - [ ] Layer-shell tested; fallback documented if blocked.
 - [ ] Clipboard and tray tested; limits documented.
 - [x] AppStream screenshots and metadata valid.
-- [ ] PR opened against `flathub/flathub`.
+- [ ] Manifest rewritten by a human (Flathub forbids AI-generated manifests).
+- [ ] PR opened by a human in the GitHub web interface (AI agents must not automate it).
 - [ ] Review comments answered.
 
 ## Hard launch

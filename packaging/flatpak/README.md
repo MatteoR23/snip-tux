@@ -63,10 +63,38 @@ on KDE, the clipboard keeper and the tray.
   the right extension version for the chosen runtime, adjust it before
   submitting.
 
+## Flathub policy
+
+The official Flathub requirements include a Generative AI policy:
+
+- Flathub manifests must not contain AI-generated or AI-assisted content.
+- AI tools or agents must not open or automate submission pull requests, nor
+  generate their commit messages, descriptions, review comments or replies.
+- Submitters must disclose any AI-generated code, documentation, packaging or
+  other material included in the application or its Flathub packaging.
+
+This manifest and README were prepared with AI assistance. They are a **local
+build reference, not a submission-ready artifact**. A human maintainer must
+review and rewrite the manifest, then open the pull request through the GitHub
+web interface. Do not submit this generated manifest as-is.
+
+The submission must also disclose any AI-assisted application code or
+documentation. That disclosure is the submitter's responsibility.
+
+Two further requirements apply:
+
+- The Flathub stable repository hosts stable software. 0.4 is labelled a public
+  beta, and new applications must be submitted to stable first, not to the beta
+  repository.
+- Submissions must show a meaningful development history and real-world use.
+  The project is recent, so reviewers may reject it as too early. Waiting for a
+  stable release and real usage is the safer path.
+
 ## Submit
 
-1. Review the build and the checks above.
-2. Fork `flathub/flathub`, add the manifest and `cargo-sources.json`, and open a
-   pull request from the maintainer account.
+1. A human maintainer reviews and rewrites the manifest to comply with the
+   Generative AI policy.
+2. Fork `flathub/flathub` and follow the official submission guide; open the
+   pull request from the GitHub web interface, not from an AI agent.
 3. Answer the review comments; keep the repository manifest in sync.
 4. When a new release is cut, update the archive URL and checksum.
