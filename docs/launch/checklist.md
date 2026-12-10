@@ -4,6 +4,7 @@
 
 - [x] `0.4.0` release notes written.
 - [x] Version bumped in `Cargo.toml`, `Cargo.lock` and AppStream.
+- [x] App ID aligned with the repository in 0.4.1.
 - [x] `./docker/run.sh test` green.
 - [x] `.deb` and tarball built and checked.
 - [x] README has at least one overlay screenshot and one editor screenshot.
@@ -17,6 +18,7 @@
 - [ ] Mastodon, Bluesky and X posts published.
 - [ ] Italian communities informed.
 - [x] `v0.4.0` release published with `.deb`, tarball and checksums.
+- [x] `v0.4.1` release published with the aligned App ID.
 - [x] Pinned feedback issue opened.
 - [x] No HN, no r/linux, no press yet.
 
