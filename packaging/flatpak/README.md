@@ -81,6 +81,11 @@ web interface. Do not submit this generated manifest as-is.
 The submission must also disclose any AI-assisted application code or
 documentation. That disclosure is the submitter's responsibility.
 
+Flathub already hosts comparable screenshot tools (Flameshot, ksnip, Wayshot,
+Gradia and others), so the category itself is not a system-utility exclusion.
+The risks are the stable-only policy, the short project history and the static
+permissions.
+
 Two further requirements apply:
 
 - The Flathub stable repository hosts stable software. 0.4 is labelled a public
