@@ -22,13 +22,13 @@
 
 ## Flathub
 
-- [ ] Manifest builds with `flatpak-builder`.
+- [x] Manifest builds with `flatpak-builder`.
 - [x] `cargo-sources.json` generated from `Cargo.lock`.
-- [ ] Tesseract and language data available inside the sandbox.
+- [x] Tesseract and language data available inside the sandbox.
 - [ ] Portal capture works.
 - [ ] Layer-shell tested; fallback documented if blocked.
 - [ ] Clipboard and tray tested; limits documented.
-- [ ] AppStream screenshots and metadata valid.
+- [x] AppStream screenshots and metadata valid.
 - [ ] PR opened against `flathub/flathub`.
 - [ ] Review comments answered.
 

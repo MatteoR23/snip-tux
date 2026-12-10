@@ -1,26 +1,29 @@
 # Flatpak
 
-`io.github.MatteoR23.SnipTux.yml` is the Flathub manifest for 0.4. It is a
-draft: it has not been built with `flatpak-builder` yet. It points at the
-`v0.4.0` release archive, which exists.
+`io.github.MatteoR23.SnipTux.yml` is the Flathub manifest for 0.4. It points at
+the `v0.4.0` release archive and was built with `flatpak-builder` on 2026-12-10.
 
 ## What the manifest does
 
-- Uses the GNOME runtime and the Rust SDK extension.
-- Bundles tesseract 5.5.5, leptonica 1.87.0 and `tessdata_fast` for OCR.
+- Uses the GNOME 50 runtime and the Rust SDK extension.
+- Bundles tesseract 5.5.5, leptonica 1.87.0, `tessdata_fast` and
+  `gtk4-layer-shell` 1.3.0.
 - Builds Snip Tux with `cargo build --release --locked --offline` and installs
   the desktop entry, metainfo, icon, man page and license files.
+- Sets `TESSDATA_PREFIX=/app/share/tessdata`, because the app's native search
+  paths do not include the Flatpak prefix.
 - Requests Wayland, fallback X11, IPC, DRI, Pictures/Downloads, the autostart
   directory and the KDE StatusNotifier watcher.
 
 ## Build
 
 ```bash
-flatpak install flathub org.gnome.Platform//49 org.gnome.Sdk//49 \
+flatpak install flathub org.gnome.Platform//50 org.gnome.Sdk//50 \
     org.freedesktop.Sdk.Extension.rust-stable//25.08 \
     org.freedesktop.Sdk.Extension.llvm20//25.08
-flatpak-builder --user --install --force-clean build-dir \
-    io.github.MatteoR23.SnipTux.yml
+flatpak-builder --user --install --force-clean \
+    --state-dir=/tmp/snip-tux-flatpak-state \
+    /tmp/snip-tux-flatpak-build io.github.MatteoR23.SnipTux.yml
 ```
 
 The extension branch must match the freedesktop SDK branch used by the GNOME
@@ -34,11 +37,21 @@ flatpak run io.github.MatteoR23.SnipTux --rect
 flatpak run io.github.MatteoR23.SnipTux --fullscreen
 ```
 
+## Verified on 2026-12-10
+
+- Build completes on GNOME 50 with the Rust and LLVM extensions.
+- `flatpak run io.github.MatteoR23.SnipTux --version` prints `snip-tux 0.4.0`.
+- `--doctor` reports `tessdata=/app/share/tessdata installed=[eng ita osd]`.
+- A test fullscreen capture with `SNIP_TUX_TEST_FRAME=1` saved a 1280×720 PNG.
+
+Not yet verified inside the sandbox: the Wayland portal capture, layer-shell
+on KDE, the clipboard keeper and the tray.
+
 ## Known risks
 
-- `gtk4-layer-shell` may not be available inside the sandbox. If it is blocked,
-  the Flatpak uses the portal and the fullscreen overlay; KDE layer-shell stays
-  in the native package.
+- `gtk4-layer-shell` is bundled, but the sandbox may filter the
+  `zwlr_layer_shell_v1` protocol. If it is blocked, the Flatpak uses the portal
+  and the fullscreen overlay; KDE layer-shell stays in the native package.
 - The clipboard keeper through `wlr-data-control` may be filtered by the
   sandbox. Document it if it does not work.
 - Autostart needs the `xdg-config/autostart:create` permission; verify that the
@@ -52,7 +65,7 @@ flatpak run io.github.MatteoR23.SnipTux --fullscreen
 
 ## Submit
 
-1. Build and run the checks above.
+1. Review the build and the checks above.
 2. Fork `flathub/flathub`, add the manifest and `cargo-sources.json`, and open a
    pull request from the maintainer account.
 3. Answer the review comments; keep the repository manifest in sync.

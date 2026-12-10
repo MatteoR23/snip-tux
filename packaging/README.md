@@ -6,7 +6,7 @@ Release channels for 0.4:
 |---|---|---|
 | Debian `.deb` | released | Built in Debian 13 for the correct glibc floor |
 | tarball | released | Binary + assets + `install.sh`, amd64/arm64 |
-| Flatpak | draft | Portal-first build; see `packaging/flatpak/` |
+| Flatpak | built locally | Portal-first build; Flathub PR pending |
 | Arch PKGBUILD | in repository | Build with `makepkg -si`; not submitted to AUR |
 | AppImage | not planned | GTK4 bundling is large and duplicates Flatpak |
 
