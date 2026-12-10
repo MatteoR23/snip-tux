@@ -1,6 +1,6 @@
 [package]
 name = "snip-tux"
-version = "0.4.0"
+version = "0.4.1"
 edition = "2024"
 rust-version = "1.85"
 license = "GPL-3.0-or-later"
@@ -128,9 +128,9 @@ the editor closes.
 """
 assets = [
     ["target/release/snip-tux", "usr/bin/", "755"],
-    ["data/io.github.MatteoR23.SnipTux.desktop", "usr/share/applications/", "644"],
-    ["data/io.github.MatteoR23.SnipTux.metainfo.xml", "usr/share/metainfo/", "644"],
-    ["data/icons/hicolor/scalable/apps/io.github.MatteoR23.SnipTux.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
+    ["data/io.github.MatteoR23.snip_tux.desktop", "usr/share/applications/", "644"],
+    ["data/io.github.MatteoR23.snip_tux.metainfo.xml", "usr/share/metainfo/", "644"],
+    ["data/icons/hicolor/scalable/apps/io.github.MatteoR23.snip_tux.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
     ["data/snip-tux.1", "usr/share/man/man1/", "644"],
     ["data/config.toml.example", "usr/share/doc/snip-tux/", "644"],
     ["README.md", "usr/share/doc/snip-tux/", "644"],

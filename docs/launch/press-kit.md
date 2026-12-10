@@ -5,7 +5,7 @@
 | Item | Value |
 |---|---|
 | Name | Snip Tux |
-| Version | 0.4.0 public beta |
+| Version | 0.4.1 public beta |
 | Platform | Linux, X11 and Wayland |
 | Toolchain | Rust, GTK4, libadwaita |
 | License | GPL-3.0-or-later |
@@ -59,15 +59,15 @@ icon are original; the project does not ship vendor assets.
 Debian 13:
 
 ```bash
-sudo apt install ./snip-tux_0.4.0-1_amd64.deb
+sudo apt install ./snip-tux_0.4.1-1_amd64.deb
 snip-tux --doctor
 ```
 
 Tarball:
 
 ```bash
-tar xf snip-tux-0.4.0-linux-x86_64.tar.gz
-cd snip-tux-0.4.0-linux-x86_64
+tar xf snip-tux-0.4.1-linux-x86_64.tar.gz
+cd snip-tux-0.4.1-linux-x86_64
 sudo ./install.sh
 ```
 

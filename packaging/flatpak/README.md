@@ -1,6 +1,6 @@
 # Flatpak
 
-`io.github.MatteoR23.SnipTux.yml` is the Flathub manifest for 0.4. It points at
+`io.github.MatteoR23.snip_tux.yml` is the Flathub manifest for 0.4. It points at
 the `v0.4.0` release archive and was built with `flatpak-builder` on 2026-12-10.
 
 ## What the manifest does
@@ -23,7 +23,7 @@ flatpak install flathub org.gnome.Platform//50 org.gnome.Sdk//50 \
     org.freedesktop.Sdk.Extension.llvm20//25.08
 flatpak-builder --user --install --force-clean \
     --state-dir=/tmp/snip-tux-flatpak-state \
-    /tmp/snip-tux-flatpak-build io.github.MatteoR23.SnipTux.yml
+    /tmp/snip-tux-flatpak-build io.github.MatteoR23.snip_tux.yml
 ```
 
 The extension branch must match the freedesktop SDK branch used by the GNOME
@@ -32,15 +32,15 @@ runtime. Adjust `llvm20` and `25.08` if the runtime moves.
 Then check:
 
 ```bash
-flatpak run io.github.MatteoR23.SnipTux --doctor
-flatpak run io.github.MatteoR23.SnipTux --rect
-flatpak run io.github.MatteoR23.SnipTux --fullscreen
+flatpak run io.github.MatteoR23.snip_tux --doctor
+flatpak run io.github.MatteoR23.snip_tux --rect
+flatpak run io.github.MatteoR23.snip_tux --fullscreen
 ```
 
 ## Verified on 2026-12-10
 
 - Build completes on GNOME 50 with the Rust and LLVM extensions.
-- `flatpak run io.github.MatteoR23.SnipTux --version` prints `snip-tux 0.4.0`.
+- `flatpak run io.github.MatteoR23.snip_tux --version` prints `snip-tux 0.4.0`.
 - `--doctor` reports `tessdata=/app/share/tessdata installed=[eng ita osd]`.
 - A test fullscreen capture with `SNIP_TUX_TEST_FRAME=1` saved a 1280×720 PNG.
 

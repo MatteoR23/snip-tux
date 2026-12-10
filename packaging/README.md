@@ -17,15 +17,15 @@ desktop portal for the capture.
 ## Identity
 
 - Package: `snip-tux`
-- App ID: `io.github.MatteoR23.SnipTux`
+- App ID: `io.github.MatteoR23.snip_tux`
 - Maintainer: `MatteoR91 <matteorosada@gmail.com>`
 - License: `GPL-3.0-or-later`
 
 ## Assets
 
-- `data/io.github.MatteoR23.SnipTux.desktop`
-- `data/io.github.MatteoR23.SnipTux.metainfo.xml`
-- `data/icons/hicolor/scalable/apps/io.github.MatteoR23.SnipTux.svg`
+- `data/io.github.MatteoR23.snip_tux.desktop`
+- `data/io.github.MatteoR23.snip_tux.metainfo.xml`
+- `data/icons/hicolor/scalable/apps/io.github.MatteoR23.snip_tux.svg`
 - `data/snip-tux.1`
 - `data/config.toml.example`
 
@@ -40,7 +40,7 @@ Arch users can build without waiting for an AUR maintainer.
 
 ## Flatpak
 
-The manifest is `packaging/flatpak/io.github.MatteoR23.SnipTux.yml`. It targets
+The manifest is `packaging/flatpak/io.github.MatteoR23.snip_tux.yml`. It targets
 the GNOME runtime and bundles tesseract and leptonica for OCR. The sandbox is
 portal-first: the capture uses `org.freedesktop.portal.Screenshot`, and the
 tray, autostart and clipboard keeper may behave differently from the native

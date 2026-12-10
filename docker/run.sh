@@ -159,5 +159,9 @@ if [[ "${TARGET}" == "gui" ]]; then
     fi
 fi
 
+# Use the entrypoint from the checkout, not the copy baked into the image, so a
+# change to the harness is exercised by the same run that changes it.
+run_args+=(--entrypoint /build/docker/entrypoint.sh)
+
 printf '==> %s\n' "${TARGET}"
 exec docker run "${run_args[@]}" "${IMAGE_REF}" "${TARGET}" "$@"

@@ -402,7 +402,7 @@ fn atom(connection: &RustConnection, name: &str) -> Result<u32> {
 /// selects itself.
 pub fn is_own_class(class: &str) -> bool {
     let class = class.to_ascii_lowercase();
-    class.contains("snip-tux") || class.contains("sniptux")
+    class.contains("snip-tux") || class.contains("sniptux") || class.contains("snip_tux")
 }
 
 #[cfg(test)]
@@ -441,6 +441,7 @@ mod tests {
     fn our_own_class_is_recognised() {
         assert!(is_own_class("snip-tux"));
         assert!(is_own_class("SnipTux"));
+        assert!(is_own_class("snip_tux"));
         assert!(!is_own_class("firefox"));
     }
 

@@ -20,12 +20,12 @@ build() {
 package() {
     cd "$pkgname-$pkgver"
     install -Dm755 target/release/snip-tux "$pkgdir/usr/bin/snip-tux"
-    install -Dm644 data/io.github.MatteoR23.SnipTux.desktop \
-        "$pkgdir/usr/share/applications/io.github.MatteoR23.SnipTux.desktop"
-    install -Dm644 data/io.github.MatteoR23.SnipTux.metainfo.xml \
-        "$pkgdir/usr/share/metainfo/io.github.MatteoR23.SnipTux.metainfo.xml"
-    install -Dm644 data/icons/hicolor/scalable/apps/io.github.MatteoR23.SnipTux.svg \
-        "$pkgdir/usr/share/icons/hicolor/scalable/apps/io.github.MatteoR23.SnipTux.svg"
+    install -Dm644 data/io.github.MatteoR23.snip_tux.desktop \
+        "$pkgdir/usr/share/applications/io.github.MatteoR23.snip_tux.desktop"
+    install -Dm644 data/io.github.MatteoR23.snip_tux.metainfo.xml \
+        "$pkgdir/usr/share/metainfo/io.github.MatteoR23.snip_tux.metainfo.xml"
+    install -Dm644 data/icons/hicolor/scalable/apps/io.github.MatteoR23.snip_tux.svg \
+        "$pkgdir/usr/share/icons/hicolor/scalable/apps/io.github.MatteoR23.snip_tux.svg"
     install -Dm644 data/snip-tux.1 "$pkgdir/usr/share/man/man1/snip-tux.1"
     install -Dm644 data/config.toml.example \
         "$pkgdir/usr/share/doc/snip-tux/config.toml.example"

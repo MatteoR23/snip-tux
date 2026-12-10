@@ -48,7 +48,7 @@ the product.
 > Wayland through the desktop portal. There is no Electron, Qt or Python
 > runtime.
 >
-> 0.4.0 is a public beta. The X11 path is covered by a headless test suite; the
+> 0.4.1 is a public beta. The X11 path is covered by a headless test suite; the
 > Wayland path is exercised by container harnesses, but real-session feedback
 > is exactly what I need now. Known limits: no window mode on Wayland and no
 > selection that spans two monitors.
@@ -72,7 +72,7 @@ the product.
 > fullscreen overlay over the frozen capture; it does not use a Shell
 > extension.
 >
-> 0.4.0 is a public beta. The portal permission dialog and the real GNOME Shell
+> 0.4.1 is a public beta. The portal permission dialog and the real GNOME Shell
 > path are the parts I most want tested on real sessions. Known limits: no
 > window mode on Wayland and no selection across two monitors.
 >
@@ -90,7 +90,7 @@ the product.
 > uses the portal for pixels and `gtk4-layer-shell` for the overlay, with an
 > optional resident clipboard keeper through `wlr-data-control`.
 >
-> 0.4.0 is a public beta. I am looking for feedback on Plasma 6, layer-shell
+> 0.4.1 is a public beta. I am looking for feedback on Plasma 6, layer-shell
 > placement and the clipboard keeper. Known limits: no window mode on Wayland
 > and no selection across two monitors.
 >
@@ -146,7 +146,7 @@ Attach the GIF, not a link-only post.
 > SHM capture, the Wayland portal backend, and the clipboard supervisor that
 > keeps an image alive when no clipboard manager is running.
 >
-> 0.4.0 is a public beta. X11 is covered by a headless test suite; Wayland is
+> 0.4.1 is a public beta. X11 is covered by a headless test suite; Wayland is
 > exercised by container harnesses, and real-session feedback is what I need
 > now. Known limits: no window mode on Wayland and no selection across two
 > monitors.
@@ -166,7 +166,7 @@ Attach the GIF, not a link-only post.
 
 > Hi,
 >
-> Snip Tux 0.4.0 is a public beta of a native Linux screenshot and annotation
+> Snip Tux 0.4.1 is a public beta of a native Linux screenshot and annotation
 > tool, written in Rust with GTK4 and libadwaita.
 >
 > It starts with a frozen overlay, offers rectangle/window/fullscreen/freeform
@@ -211,7 +211,7 @@ Attach the GIF, not a link-only post.
 > Funziona su X11 e su Wayland tramite il portale desktop, senza Electron, Qt o
 > Python.
 >
-> La 0.4.0 è una beta: la parte X11 è coperta dai test headless, la parte
+> La 0.4.1 è una beta: la parte X11 è coperta dai test headless, la parte
 > Wayland dagli harness in container; mi servono soprattutto prove su sessioni
 > reali. Limiti noti: niente modalità finestra su Wayland e nessuna selezione
 > che attraversa due monitor.

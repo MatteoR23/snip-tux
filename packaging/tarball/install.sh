@@ -11,7 +11,7 @@ PREFIX="${PREFIX:-/usr/local}"
 DESTDIR="${DESTDIR:-}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-APP_ID="io.github.MatteoR23.SnipTux"
+APP_ID="io.github.MatteoR23.snip_tux"
 
 if [[ ! -x "${HERE}/snip-tux" ]]; then
     printf 'error: snip-tux binary not found next to install.sh\n' >&2

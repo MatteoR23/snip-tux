@@ -417,7 +417,7 @@ fn layout(autostart_enabled: bool) -> glib::Variant {
 /// with a placeholder instead of the icon we drew. In a development build the
 /// application icon is not installed, so the name is empty and the pixmap wins.
 fn icon_name() -> String {
-    const NAME: &str = "io.github.MatteoR23.SnipTux";
+    const NAME: &str = "io.github.MatteoR23.snip_tux";
     let Some(display) = gdk4::Display::default() else {
         return String::new();
     };

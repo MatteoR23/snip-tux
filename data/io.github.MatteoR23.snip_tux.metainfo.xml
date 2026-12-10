@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>io.github.MatteoR23.SnipTux</id>
+  <id>io.github.MatteoR23.snip_tux</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
 
@@ -45,7 +45,7 @@
     </screenshot>
   </screenshots>
 
-  <launchable type="desktop-id">io.github.MatteoR23.SnipTux.desktop</launchable>
+  <launchable type="desktop-id">io.github.MatteoR23.snip_tux.desktop</launchable>
   <provides>
     <binary>snip-tux</binary>
   </provides>
@@ -62,6 +62,14 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.4.1" date="2026-12-11" type="development">
+      <description>
+        <p>Aligns the application ID with the GitHub repository. The desktop
+        file, metainfo, icon, D-Bus names and packaging now use
+        io.github.MatteoR23.snip_tux.</p>
+        <p>No capture, editor or configuration behaviour changed.</p>
+      </description>
+    </release>
     <release version="0.4.0" date="2026-12-10" type="development">
       <description>
         <p>Public beta. The capture and editor behaviour is unchanged from

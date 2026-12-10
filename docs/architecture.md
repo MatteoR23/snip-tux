@@ -115,7 +115,7 @@ A capture is a child process started with `--no-resident`; it exits when the
 editor closes, so image buffers and GTK/GL state are not kept between captures.
 
 - Single instance: the supervisor owns
-  `io.github.MatteoR23.SnipTux.Resident` with `RequestName`; a second
+  `io.github.MatteoR23.snip_tux.Resident` with `RequestName`; a second
   `--resident` exits quietly. The bus connection must outlive the request.
 - The child is tracked with `glib::child_watch_add_local`; a second activation
   while a capture is running is ignored.

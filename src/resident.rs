@@ -24,7 +24,7 @@ use crate::tray;
 
 /// Well-known name that keeps a single supervisor. The capture UI uses the
 /// application id instead, so the two do not collide.
-pub const BUS_NAME: &str = "io.github.MatteoR23.SnipTux.Resident";
+pub const BUS_NAME: &str = "io.github.MatteoR23.snip_tux.Resident";
 
 /// The capture options forwarded to every child process.
 #[derive(Clone)]

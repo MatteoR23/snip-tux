@@ -20,14 +20,14 @@ use glib::variant::ToVariant;
 use crate::resident::BUS_NAME;
 
 const PATH: &str = "/Clipboard";
-const INTERFACE: &str = "io.github.MatteoR23.SnipTux.Clipboard";
-const ERROR: &str = "io.github.MatteoR23.SnipTux.Clipboard.Error";
+const INTERFACE: &str = "io.github.MatteoR23.snip_tux.Clipboard";
+const ERROR: &str = "io.github.MatteoR23.snip_tux.Clipboard.Error";
 
 /// The exported interface. `OfferImage` takes the path of a private, 0600 PNG
 /// file: D-Bus would otherwise buffer and copy the whole image, doubling the
 /// peak memory of a 4K screenshot. The caller deletes the file after the call.
 const XML: &str = r#"<node>
-  <interface name="io.github.MatteoR23.SnipTux.Clipboard">
+  <interface name="io.github.MatteoR23.snip_tux.Clipboard">
     <method name="OfferImage">
       <arg name="path" type="s" direction="in"/>
       <arg name="stored" type="b" direction="out"/>

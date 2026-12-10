@@ -32,7 +32,7 @@ use crate::overlay::{self, SelectionMode};
 use crate::ui;
 use crate::windows;
 
-pub const APP_ID: &str = "io.github.MatteoR23.SnipTux";
+pub const APP_ID: &str = "io.github.MatteoR23.snip_tux";
 pub const APP_NAME: &str = "Snip Tux";
 
 /// How long to wait for the desktop to settle before grabbing pixels. A

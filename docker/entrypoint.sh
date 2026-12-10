@@ -88,19 +88,25 @@ cmd_doctor() {
 
 cmd_check_assets() {
     log "desktop entry"
-    require_file "${ROOT}/data/io.github.MatteoR23.SnipTux.desktop"
-    desktop-file-validate "${ROOT}"/data/*.desktop
+    desktop="$(find "${ROOT}/data" -maxdepth 1 -name '*.desktop' -print -quit)"
+    require_file "${desktop}"
+    find "${ROOT}/data" -maxdepth 1 -name '*.desktop' \
+        -exec desktop-file-validate {} +
 
     log "AppStream metadata"
-    require_file "${ROOT}/data/io.github.MatteoR23.SnipTux.metainfo.xml"
-    appstreamcli validate --no-net "${ROOT}"/data/*.metainfo.xml
+    metainfo="$(find "${ROOT}/data" -maxdepth 1 -name '*.metainfo.xml' -print -quit)"
+    require_file "${metainfo}"
+    find "${ROOT}/data" -maxdepth 1 -name '*.metainfo.xml' \
+        -exec appstreamcli validate --no-net {} +
 
     log "man page"
     require_file "${ROOT}/data/snip-tux.1"
     [[ -s "${ROOT}/data/snip-tux.1" ]] || fail "man page is empty"
 
     log "icon"
-    require_file "${ROOT}/data/icons/hicolor/scalable/apps/io.github.MatteoR23.SnipTux.svg"
+    icon="$(find "${ROOT}/data/icons/hicolor/scalable/apps" -maxdepth 1 \
+        -name '*.svg' -print -quit)"
+    require_file "${icon}"
 }
 
 cmd_test() {
