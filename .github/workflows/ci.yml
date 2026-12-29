@@ -3,11 +3,18 @@ name: CI
 on:
   push:
     branches: [main]
-    # A documentation-only push cannot change the binary, the assets or the
-    # tests. A push that mixes .md with code still runs: paths-ignore applies
-    # only when every changed file matches.
+    # A release that only bumps the version, updates metadata or writes release
+    # notes cannot change the binary or the tests. A push that mixes these
+    # files with code still runs: paths-ignore applies only when every changed
+    # file matches. Dependency pull requests still run CI through the
+    # pull_request trigger below.
     paths-ignore:
       - "**/*.md"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "data/**"
+      - "docs/**"
+      - "packaging/**"
   pull_request:
     paths-ignore:
       - "**/*.md"

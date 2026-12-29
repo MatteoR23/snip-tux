@@ -34,9 +34,9 @@ that first shipped capture and editing — and they are not updated afterwards.
 
 ## CI
 
-A push that only changes `.md` files does not run the test workflow: the plan
-and the release notes cannot break the build. A push that mixes documentation
-with code still runs the whole suite.
+A push that only changes `.md` files, release version files, metadata or notes
+does not run the test workflow: they cannot break the build. A push that mixes
+them with code still runs the whole suite.
 
 ## Template
 
