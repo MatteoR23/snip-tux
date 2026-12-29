@@ -307,6 +307,9 @@ fn normalise_language(language: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::{Color, StrokePattern};
+    use crate::editor::Document;
+    use crate::editor::annotations::StrokeKind;
 
     fn scratch_dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("snip-tux-ocr-{}-{name}", std::process::id()));
@@ -454,6 +457,35 @@ mod tests {
                 "box outside the image: {word:?}"
             );
         }
+
+        // A highlighter over the text tints the rendered export, but OCR reads
+        // the base image, so the same words stay recognisable.
+        let mut document = Document::new(image.clone());
+        let middle = f64::from(height) / 2.0;
+        document.annotations_mut().begin(
+            StrokeKind::Highlighter,
+            Color::rgb(0xff, 0xd4, 0x00),
+            24,
+            StrokePattern::Solid,
+            (0.0, middle),
+        );
+        document
+            .annotations_mut()
+            .extend((f64::from(width), middle));
+        assert!(document.annotations_mut().finish());
+        let clean = document.cropped_base();
+        assert_ne!(
+            clean.get_pixel(width / 2, height / 2),
+            document.render().get_pixel(width / 2, height / 2),
+            "the highlighter must change the export"
+        );
+        let from_clean = recognize(&clean, "eng").expect("recognise the OCR source");
+        let lowercase = from_clean.text.to_lowercase();
+        assert!(
+            lowercase.contains("snip") && lowercase.contains("tux"),
+            "unexpected OCR result on the clean source: {:?}",
+            from_clean.text
+        );
     }
 
     /// Draw black text on white with cairo, so the fixture needs no binary

@@ -190,7 +190,7 @@ struct Runtime {
     /// Cancellation handle for the capture/overlay currently in flight.
     active_cancel: RefCell<Option<CancelToken>>,
     /// The single application window, reused for every capture.
-    window: RefCell<Option<adw::ApplicationWindow>>,
+    window: RefCell<Option<editor_window::EditorWindow>>,
     /// The editor style shared by every window, so a choice survives the next
     /// capture. Created on first use, after the configuration is loaded.
     editor_style: RefCell<Option<Rc<RefCell<EditorConfig>>>>,
@@ -390,9 +390,8 @@ fn activate(application: &adw::Application, runtime: Rc<Runtime>) {
 /// Discard the current editor document and hide the shared window. Nothing is
 /// saved to disk, flushed or copied: the next capture replaces it.
 fn discard_current_capture(runtime: &Runtime) {
-    let window = runtime.window.borrow().clone();
-    if let Some(window) = window {
-        editor_window::discard(&window);
+    if let Some(window) = runtime.window.borrow().as_ref() {
+        editor_window::discard(window);
     }
 }
 
@@ -780,14 +779,18 @@ fn save_image(image: &RgbaImage, config: &Config) -> Result<PathBuf> {
 }
 
 /// Return the shared application window, creating it on first use.
-fn ensure_window(application: &adw::Application, runtime: &Rc<Runtime>) -> adw::ApplicationWindow {
+fn ensure_window(
+    application: &adw::Application,
+    runtime: &Rc<Runtime>,
+) -> editor_window::EditorWindow {
     if let Some(window) = runtime.window.borrow().as_ref() {
         return window.clone();
     }
 
     let window = editor_window::create(application);
     let weak = Rc::downgrade(runtime);
-    window.connect_close_request(move |_| {
+    let gtk_window = window.gtk_window().clone();
+    gtk_window.connect_close_request(move |_| {
         if let Some(runtime) = weak.upgrade() {
             if let Some(saver) = runtime.style_saver.borrow().as_ref() {
                 saver.flush();
@@ -813,6 +816,7 @@ fn close_window(application: &adw::Application, runtime: &Runtime) {
 /// A minimal error window: no dialogs, so it works before any window exists.
 fn show_error(application: &adw::Application, runtime: &Rc<Runtime>, message: &str) {
     let window = ensure_window(application, runtime);
+    let gtk_window = window.gtk_window().clone();
 
     let toolbar_view = adw::ToolbarView::new();
     toolbar_view.add_top_bar(&adw::HeaderBar::new());
@@ -832,13 +836,17 @@ fn show_error(application: &adw::Application, runtime: &Rc<Runtime>, message: &s
     let close = gtk4::Button::with_label("Close");
     close.set_halign(gtk4::Align::End);
     close.add_css_class("suggested-action");
-    let window_clone = window.clone();
-    close.connect_clicked(move |_| window_clone.close());
+    let window_clone = gtk_window.downgrade();
+    close.connect_clicked(move |_| {
+        if let Some(window) = window_clone.upgrade() {
+            window.close();
+        }
+    });
     box_.append(&close);
 
     toolbar_view.set_content(Some(&box_));
-    window.set_content(Some(&toolbar_view));
-    window.present();
+    gtk_window.set_content(Some(&toolbar_view));
+    gtk_window.present();
     runtime.session.borrow_mut().set_editing();
 }
 
