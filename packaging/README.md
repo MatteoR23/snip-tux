@@ -40,8 +40,9 @@ Arch users can build without waiting for an AUR maintainer.
 
 ## Flatpak
 
-The manifest is `packaging/flatpak/io.github.MatteoR23.snip_tux.yml`. It targets
-the GNOME runtime and bundles tesseract and leptonica for OCR. The sandbox is
-portal-first: the capture uses `org.freedesktop.portal.Screenshot`, and the
-tray, autostart and clipboard keeper may behave differently from the native
-package. The release notes list the limits.
+The manifest is `packaging/flatpak/io.github.MatteoR23.snip_tux.json`. It
+targets the GNOME 51 runtime and bundles tesseract and leptonica for OCR. The
+sandbox is portal-first: the capture uses
+`org.freedesktop.portal.Screenshot`, and the tray, autostart and clipboard
+keeper may behave differently from the native package. The release notes list
+the limits.

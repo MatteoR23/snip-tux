@@ -1,16 +1,22 @@
 # Flatpak
 
-`io.github.MatteoR23.snip_tux.yml` is the Flathub manifest for 0.4. It points at
-the `v0.4.2` release archive. It was last built with `flatpak-builder` on
-2026-12-11 against `v0.4.1`; the `v0.4.2` pin has not been rebuilt locally.
+`io.github.MatteoR23.snip_tux.json` is the Flathub manifest for 0.4. It points
+at the `v0.4.2` tag and commit of the repository. It was last built with
+`flatpak-builder` on 2026-12-29 against `v0.4.2`.
 
 ## What the manifest does
 
-- Uses the GNOME 50 runtime and the Rust SDK extension.
+- Uses the GNOME 51 runtime and the Rust and LLVM 22 SDK extensions on the
+  freedesktop 26.08 branch.
 - Bundles tesseract 5.5.5, leptonica 1.87.0, `tessdata_fast` and
   `gtk4-layer-shell` 1.3.0.
-- Builds Snip Tux with `cargo build --release --locked --offline` and installs
-  the desktop entry, metainfo, icon, man page and license files.
+- Builds Snip Tux from the pinned git tag with
+  `cargo build --release --locked --offline` and installs the desktop entry,
+  metainfo, icon, man page and license files. `cargo-sources.json` is
+  regenerated from `Cargo.lock` with `flatpak-cargo-generator.py`.
+- Uses the same structure as the Mojitori Flathub manifest: `cleanup`,
+  top-level `build-options` and `LIBCLANG_PATH=/usr/lib/sdk/llvm22/lib` for
+  bindgen.
 - Sets `TESSDATA_PREFIX=/app/share/tessdata`, because the app's native search
   paths do not include the Flatpak prefix.
 - Requests Wayland, fallback X11, IPC, DRI, Pictures/Downloads, the autostart
@@ -19,16 +25,17 @@ the `v0.4.2` release archive. It was last built with `flatpak-builder` on
 ## Build
 
 ```bash
-flatpak install flathub org.gnome.Platform//50 org.gnome.Sdk//50 \
-    org.freedesktop.Sdk.Extension.rust-stable//25.08 \
-    org.freedesktop.Sdk.Extension.llvm20//25.08
+flatpak install flathub org.gnome.Platform//51 org.gnome.Sdk//51 \
+    org.freedesktop.Sdk.Extension.rust-stable//26.08 \
+    org.freedesktop.Sdk.Extension.llvm22//26.08
 flatpak-builder --user --install --force-clean \
     --state-dir=/tmp/snip-tux-flatpak-state \
-    /tmp/snip-tux-flatpak-build io.github.MatteoR23.snip_tux.yml
+    /tmp/snip-tux-flatpak-build io.github.MatteoR23.snip_tux.json
 ```
 
 The extension branch must match the freedesktop SDK branch used by the GNOME
-runtime. Adjust `llvm20` and `25.08` if the runtime moves.
+runtime. GNOME 51 uses freedesktop 26.08; `llvm20` is not published for that
+branch, so the manifest uses `llvm22`.
 
 Then check:
 
@@ -38,12 +45,14 @@ flatpak run io.github.MatteoR23.snip_tux --rect
 flatpak run io.github.MatteoR23.snip_tux --fullscreen
 ```
 
-## Verified on 2026-12-11 (v0.4.1)
+## Verified on 2026-12-29 (v0.4.2)
 
-- Build completes on GNOME 50 with the Rust and LLVM extensions.
-- `flatpak run io.github.MatteoR23.snip_tux --version` prints `snip-tux 0.4.1`.
+- Build completes on GNOME 51 with the Rust and LLVM 22 extensions.
+- `flatpak run io.github.MatteoR23.snip_tux --version` prints `snip-tux 0.4.2`.
 - `--doctor` reports `tessdata=/app/share/tessdata installed=[eng ita osd]`.
-- A test fullscreen capture with `SNIP_TUX_TEST_FRAME=1` saved a 1280×720 PNG.
+- Test rectangle and fullscreen captures with `SNIP_TUX_TEST_FRAME=1` saved
+  320×200 and 1280×720 PNGs.
+- `bindgen 0.64` builds `tesseract-sys`/`leptonica-sys` with libclang 22.1.8.
 
 Not yet verified inside the sandbox: the Wayland portal capture, layer-shell
 on KDE, the clipboard keeper and the tray.
@@ -60,9 +69,9 @@ on KDE, the clipboard keeper and the tray.
 - The default save directory is `~/Pictures/Screenshots`; the manifest grants
   Pictures and Downloads. A custom directory outside those needs the file
   chooser.
-- The tesseract build needs the LLVM extension for bindgen. If `llvm20` is not
-  the right extension version for the chosen runtime, adjust it before
-  submitting.
+- The tesseract build needs the LLVM 22 extension for bindgen; `llvm20` is not
+  published for the freedesktop 26.08 branch used by GNOME 51. Update the
+  extension and `LIBCLANG_PATH` together if the runtime moves.
 
 ## Flathub policy
 
@@ -103,4 +112,4 @@ Two further requirements apply:
 2. Fork `flathub/flathub` and follow the official submission guide; open the
    pull request from the GitHub web interface, not from an AI agent.
 3. Answer the review comments; keep the repository manifest in sync.
-4. When a new release is cut, update the archive URL and checksum.
+4. When a new release is cut, update the pinned git tag and commit.

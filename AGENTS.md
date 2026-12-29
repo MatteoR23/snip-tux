@@ -122,9 +122,10 @@ The host may have newer GTK; never rely on it for release behavior.
 
 - Geometry, DPI, rotation, and negative-coordinate changes require unit tests.
 - Tests must run headless; never require a live compositor, network, or user input.
-- Run `./docker/run.sh test` before committing code, dependency, or harness
-  changes; clippy must be warning-free. Never run the test suite for
-  documentation-only changes (plans, `AGENTS.md`, README, `docs/`, metadata).
+- Run tests in proportion to the change: code, dependency, or harness changes
+  require `./docker/run.sh test`; packaging, manifest, or docs-only changes
+  require the relevant validation (Flatpak build, JSON parse, reference
+  checks) instead of the full suite. Clippy must be warning-free when run.
 - UI changes: verify X11 at 1x and 2x scale and record manual checks in the plan.
 - Memory: measure PSS before and after any change that touches capture, overlay,
   editor, or clipboard, with the protocol of the active plan; a regression
