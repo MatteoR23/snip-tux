@@ -4,7 +4,7 @@
 
 - Stato: pronto
 - Avanzamento: 0/3 passi (0%)
-- Ultimo aggiornamento: 2026-12-29 1906
+- Ultimo aggiornamento: 2026-12-29 1913
 - In corso: —
 - Bloccato da: —
 - Prossima azione: F1 — creare il manifest JSON ispirato a Mojitori
@@ -27,6 +27,10 @@ JSON `packaging/flatpak/io.github.MatteoR23.snip_tux.json`, prendendo la
 struttura da `flathub/net.trowell.mojitori` (`net.trowell.mojitori.json`):
 
 - runtime `org.gnome.Platform` versione `51`, SDK `org.gnome.Sdk`;
+- estensioni `rust-stable` e `llvm22` sul branch `26.08` (base
+  freedesktop di GNOME 51), con `append-path`
+  `/usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/llvm22/bin` e
+  `LIBCLANG_PATH=/usr/lib/sdk/llvm22/lib`;
 - chiave `id`, `command` prima di `sdk-extensions`;
 - `finish-args` ordinate e limitate a quelle necessarie;
 - `cleanup` standard e `build-options` globale;
@@ -44,7 +48,8 @@ e `TESSDATA_PREFIX=/app/share/tessdata`.
 | Tema | Decisione | Motivo |
 |---|---|---|
 | Formato | JSON, nome allineato all'app ID | Richiesta dell'autore, ispirata a Mojitori |
-| Runtime | GNOME 51 | Ultima versione come nel manifest di riferimento |
+| Runtime | GNOME 51 con freedesktop 26.08 | Ultima versione come nel manifest di riferimento |
+| LLVM | `llvm22//26.08` | `llvm20//26.08` non esiste; `llvm22` è usato da manifest 26.08 con bindgen |
 | Sorgente app | `type: git` con tag e commit | Stessa forma di Mojitori, pin riproducibile |
 | Sorgenti Cargo | restano in `cargo-sources.json` | Già generati e usati dalla build locale |
 | Permessi | restano quelli funzionali all'app | Evitare regressioni su salvataggio, tray e OCR |
@@ -56,9 +61,17 @@ e `TESSDATA_PREFIX=/app/share/tessdata`.
 
 - Creare `io.github.MatteoR23.snip_tux.json` con la struttura del manifest di
   Mojitori e rimuovere il vecchio `.yml`.
-- Verificare che le estensioni SDK `rust-stable` e `llvm20` siano disponibili
-  per il branch usato dal runtime 51 e aggiornare il branch se necessario.
+- Dichiarare `rust-stable` e `llvm22` senza branch esplicito (flatpak-builder
+  risolve `26.08` dal runtime) e usare i path verificati:
+  `/usr/lib/sdk/llvm22/bin` e `/usr/lib/sdk/llvm22/lib`.
 - Tenere i moduli OCR e layer-shell con pin e checksum attuali.
+
+**Verifica estensioni (2026-12-29).** `org.gnome.Sdk//51` è basato su
+freedesktop 26.08. Su Flathub, per `26.08` e per `x86_64`/`aarch64`, esistono
+`rust-stable`, `llvm22` e `llvm23`; `llvm20` esiste solo per `24.08` e `25.08`.
+Si sceglie `llvm22//26.08`: è la combinazione usata da manifest 26.08 con
+bindgen e libclang, mentre `llvm23` è più recente e non necessario con
+`bindgen 0.64`/`clang-sys 1.9.1`.
 
 **Esito atteso.** Manifest JSON valido e allineato alla struttura di Mojitori.
 
@@ -85,7 +98,7 @@ e `TESSDATA_PREFIX=/app/share/tessdata`.
 
 | Rischio | Fallback |
 |---|---|
-| Il branch delle estensioni SDK non è disponibile per il runtime 51 | Usare il branch corretto o restare su GNOME 50 documentando il motivo |
+| `bindgen 0.64.0` non compatibile con libclang 22 | Verificare in build; fallback su GNOME 50 con `rust-stable//25.08` e `llvm20//25.08` |
 | `flatpak-builder` non è disponibile per una build completa | Validare sintassi e pin; documentare la build non eseguita |
 | Regressioni di funzionalità per permessi ridotti | Non rimuovere permessi senza test nel sandbox |
 | Policy Flathub | Il manifest resta un riferimento locale; la submission va riscritta e aperta da un umano |
@@ -98,6 +111,8 @@ e `TESSDATA_PREFIX=/app/share/tessdata`.
       rimosso.
 - [ ] Il manifest segue la struttura di Mojitori e contiene i moduli e i
       permessi necessari all'app.
+- [ ] Runtime 51, `rust-stable` e `llvm22` sono configurati con i path
+      verificati.
 - [ ] I riferimenti attivi puntano al `.json`.
 - [ ] Stato del piano aggiornato a `completato` e spostato in
       `ai/plans/completed/`.
