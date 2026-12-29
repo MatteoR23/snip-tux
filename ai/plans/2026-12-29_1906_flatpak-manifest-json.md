@@ -4,7 +4,7 @@
 
 - Stato: pronto
 - Avanzamento: 0/3 passi (0%)
-- Ultimo aggiornamento: 2026-12-29 1922
+- Ultimo aggiornamento: 2026-12-29 1923
 - In corso: —
 - Bloccato da: —
 - Prossima azione: F1 — creare il manifest JSON ispirato a Mojitori
@@ -97,8 +97,9 @@ bloccanti.
 ### F3 — Verifica e chiusura
 
 - Validare il JSON e controllare i riferimenti residui.
-- Eseguire le verifiche disponibili sulla macchina/container; registrare
-  l'esito della build Flatpak se `flatpak-builder` non è disponibile.
+- Installare `org.gnome.Sdk//51` se mancante e lanciare la build Flatpak reale
+  con `flatpak-builder 1.4.4` (installato il 2026-12-29); verificare almeno
+  `--version`, `--doctor` e una cattura di test.
 - Aggiornare lo stato del piano e committare.
 
 **Esito atteso.** Manifest valido, documentazione coerente, piano chiuso.
@@ -108,7 +109,7 @@ bloccanti.
 | Rischio | Fallback |
 |---|---|
 | ~~`bindgen 0.64.0` non compatibile con libclang 22~~ | Chiuso: test isolato 2026-12-29 con tesseract-sys e leptonica-sys, build riuscita |
-| `flatpak-builder` non è disponibile per una build completa | Validare sintassi e pin; documentare la build non eseguita |
+| ~~`flatpak-builder` non disponibile~~ | Chiuso: `flatpak-builder 1.4.4` installato il 2026-12-29 |
 | Regressioni di funzionalità per permessi ridotti | Non rimuovere permessi senza test nel sandbox |
 | Policy Flathub | Il manifest resta un riferimento locale; la submission va riscritta e aperta da un umano |
 
