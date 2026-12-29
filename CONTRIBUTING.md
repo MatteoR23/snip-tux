@@ -54,7 +54,22 @@ fix(capture): release the shm buffer on error
 docs(install): document the Debian package
 ```
 
-Keep a commit focused. Do not mix a refactor with a behaviour change.
+Keep a commit focused. Do not mix a refactor with a behaviour change. Release
+notes are generated from the commit log: `feat`, `fix`, `perf`, `revert` and
+breaking changes (`!` or `BREAKING CHANGE:`) appear in the notes, while
+`docs`, `chore`, `ci`, `test`, `style`, `refactor` and `build` stay out.
+
+## Releases
+
+Releases are prepared from GitHub Actions:
+
+1. Run the **Prepare Release** workflow and choose the version bump.
+2. Review the generated `release/v<version>` pull request: version files,
+   AppStream metainfo, man page and notes are already updated.
+3. Merge the pull request. The **Release** workflow tags the commit, builds the
+   packages, publishes the draft release and pins packaging.
+
+Do not edit version files, release notes or packaging pins by hand.
 
 ## Pull requests
 

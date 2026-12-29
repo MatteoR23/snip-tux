@@ -135,10 +135,13 @@ The host may have newer GTK; never rely on it for release behavior.
 
 ## Git
 
-- Conventional commits: `type(scope): summary`.
+- Conventional commits: `type(scope): summary`. `feat`, `fix`, `perf`, `revert`
+  and breaking changes feed the generated release notes; `docs`, `chore`, `ci`,
+  `test`, `style`, `refactor` and `build` do not.
 - Work on a short hyphenated feature branch, never directly on `main`; no
-  `feat/` prefixes. Releases are the exception: version bumps, release notes
-  and tags go directly on `main`.
+  `feat/` prefixes. Releases are the exception: version bumps, generated
+  release notes, tags and packaging pins are produced by the Release workflows
+  from the prepared release pull request.
 - Commit the phase plan first, then the implementation.
 - When the work is done, request a pull request. Review always belongs to the
   author: never merge the PR yourself.

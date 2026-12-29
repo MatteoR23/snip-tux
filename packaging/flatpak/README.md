@@ -112,4 +112,5 @@ Two further requirements apply:
 2. Fork `flathub/flathub` and follow the official submission guide; open the
    pull request from the GitHub web interface, not from an AI agent.
 3. Answer the review comments; keep the repository manifest in sync.
-4. When a new release is cut, update the pinned git tag and commit.
+4. When a new release is cut, the Release workflow updates the pinned git tag
+   and commit automatically; do not edit them by hand.
