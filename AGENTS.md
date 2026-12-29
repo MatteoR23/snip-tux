@@ -133,5 +133,8 @@ The host may have newer GTK; never rely on it for release behavior.
 ## Git
 
 - Conventional commits: `type(scope): summary`.
-- Branches: short hyphenated names, no `feat/` prefixes.
+- Work on a short hyphenated feature branch, never directly on `main`; no
+  `feat/` prefixes.
 - Commit the phase plan first, then the implementation.
+- When the work is done, request a pull request. Review always belongs to the
+  author: never merge the PR yourself.
