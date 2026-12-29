@@ -19,7 +19,7 @@
 - [ ] Italian communities informed.
 - [x] `v0.4.0` release published with `.deb`, tarball and checksums.
 - [x] `v0.4.1` release published with the aligned App ID.
-- [ ] `v0.4.2` release published with the single-window fix.
+- [x] `v0.4.2` release published with the single-window fix.
 - [x] Pinned feedback issue opened.
 - [x] No HN, no r/linux, no press yet.
 

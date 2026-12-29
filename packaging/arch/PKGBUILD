@@ -1,6 +1,6 @@
 # Maintainer: MatteoR91 <matteorosada@gmail.com>
 pkgname=snip-tux
-pkgver=0.4.1
+pkgver=0.4.2
 pkgrel=1
 pkgdesc="A native Linux screenshot and annotation tool"
 arch=('x86_64' 'aarch64')
@@ -9,7 +9,7 @@ license=('GPL-3.0-or-later')
 depends=('gtk4' 'libadwaita' 'gtk4-layer-shell' 'tesseract' 'leptonica' 'glibc')
 makedepends=('cargo' 'rust' 'clang' 'pkgconf')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('b55f9878d3b04c6c46baf29e7d790b32705071620e3a95b103db971b674ad314')
+sha256sums=('0558f5faad3d135d2edd5ca66eaa50370a5ccf94c3970e23d1ce168d139a936a')
 
 build() {
     cd "$pkgname-$pkgver"

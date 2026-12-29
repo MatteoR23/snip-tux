@@ -86,6 +86,6 @@ modules:
       - install -Dm644 THIRD-PARTY-LICENSES.md /app/share/doc/snip-tux/THIRD-PARTY-LICENSES.md
     sources:
       - type: archive
-        url: https://github.com/MatteoR23/snip-tux/archive/refs/tags/v0.4.1.tar.gz
-        sha256: b55f9878d3b04c6c46baf29e7d790b32705071620e3a95b103db971b674ad314
+        url: https://github.com/MatteoR23/snip-tux/archive/refs/tags/v0.4.2.tar.gz
+        sha256: 0558f5faad3d135d2edd5ca66eaa50370a5ccf94c3970e23d1ce168d139a936a
       - cargo-sources.json

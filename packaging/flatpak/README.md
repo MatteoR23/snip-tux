@@ -1,7 +1,8 @@
 # Flatpak
 
 `io.github.MatteoR23.snip_tux.yml` is the Flathub manifest for 0.4. It points at
-the `v0.4.1` release archive and was built with `flatpak-builder` on 2026-12-11.
+the `v0.4.2` release archive. It was last built with `flatpak-builder` on
+2026-12-11 against `v0.4.1`; the `v0.4.2` pin has not been rebuilt locally.
 
 ## What the manifest does
 
@@ -37,7 +38,7 @@ flatpak run io.github.MatteoR23.snip_tux --rect
 flatpak run io.github.MatteoR23.snip_tux --fullscreen
 ```
 
-## Verified on 2026-12-11
+## Verified on 2026-12-11 (v0.4.1)
 
 - Build completes on GNOME 50 with the Rust and LLVM extensions.
 - `flatpak run io.github.MatteoR23.snip_tux --version` prints `snip-tux 0.4.1`.
