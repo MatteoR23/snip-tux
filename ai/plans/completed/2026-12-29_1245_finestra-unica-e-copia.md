@@ -193,8 +193,9 @@ la nuova cattura**.
   editor aperto → 1 finestra visibile, stesso XID, 1 processo, PSS stabile
   (`112978 -> 112993 kB` a 1x; `104697 -> 104720 kB` a 2x). Seconda attivazione
   durante l'overlay → 1 overlay visibile prima e dopo, 1 processo.
-- **F4 — in corso.** Manca la verifica manuale su desktop reale X11 1x/2x, da
-  fare in review; il piano si chiude e va in `completed/` dopo quella verifica.
+- **F4 — fatto.** Verifica manuale dell'autore su desktop reale X11 1x/2x
+  confermata il 2026-12-29: comportamento corretto. Piano chiuso e spostato in
+  `completed/`.
 
 ## Rischi e fallback
 
@@ -210,6 +211,9 @@ la nuova cattura**.
 - Microsoft Support: <https://support.microsoft.com/en-us/windows/apps/use-snipping-tool-to-capture-screenshots>
 - Microsoft Q&A, sessione unica Snipping Tool: <https://learn.microsoft.com/en-us/answers/questions/5966237/new-snipping-tool-does-not-allow-to-keep-snip-and>
 
-## Prossime mosse
+## Esito
 
-F1 — stato esplicito della sessione e riuso della finestra.
+Fix mergiato con la PR #5 e incluso nella release 0.4.2. Una seconda
+attivazione scarta la cattura corrente e ne avvia una nuova nella stessa
+finestra; ogni cattura viene copiata una sola volta. Verificato in headless,
+in Xvfb 1x/2x, in Debian 13 pulito e manualmente dall'autore su X11 reale.
