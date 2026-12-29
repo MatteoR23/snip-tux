@@ -56,6 +56,15 @@ jobs:
           key: cargo-amd64-${{ hashFiles('Cargo.lock') }}
           restore-keys: cargo-amd64-
 
+      # Read-only: tag caches are isolated per tag, while main's cache is
+      # readable from every tag and already holds the compiled dependencies.
+      - name: Restore release target cache
+        uses: actions/cache/restore@v6
+        with:
+          path: .docker-target/release
+          key: release-target-${{ runner.arch }}-${{ hashFiles('docker/image.lock', 'rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: release-target-${{ runner.arch }}-${{ hashFiles('docker/image.lock', 'rust-toolchain.toml') }}-
+
       - name: Build packages
         run: |
           ./docker/run.sh deb
@@ -92,6 +101,15 @@ jobs:
           path: ~/.cache/snip-tux-docker/cargo
           key: cargo-arm64-${{ hashFiles('Cargo.lock') }}
           restore-keys: cargo-arm64-
+
+      # Read-only: tag caches are isolated per tag, while main's cache is
+      # readable from every tag and already holds the compiled dependencies.
+      - name: Restore release target cache
+        uses: actions/cache/restore@v6
+        with:
+          path: .docker-target/release
+          key: release-target-${{ runner.arch }}-${{ hashFiles('docker/image.lock', 'rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: release-target-${{ runner.arch }}-${{ hashFiles('docker/image.lock', 'rust-toolchain.toml') }}-
 
       - name: Build packages
         run: |

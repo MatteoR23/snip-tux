@@ -2,18 +2,18 @@
 
 ## Stato avanzamento
 
-- Stato: pronto
-- Avanzamento: 0/3 passi (0%)
-- Ultimo aggiornamento: 2026-12-29 2231
-- In corso: —
+- Stato: in corso
+- Avanzamento: 2/3 passi (67%)
+- Ultimo aggiornamento: 2026-12-29 2240
+- In corso: G3 — Verifica, misura e chiusura
 - Bloccato da: —
-- Prossima azione: attendere l'ok dell'autore prima di iniziare G1
+- Prossima azione: mergiare la PR e verificare cache su `main` e rilancio Release
 
 | Passo | Stato |
 |---|---|
-| G1 — Cache del target release salvata da `main` | da fare |
-| G2 — Restore read-only nel workflow Release | da fare |
-| G3 — Verifica, misura e chiusura | da fare |
+| G1 — Cache del target release salvata da `main` | fatto |
+| G2 — Restore read-only nel workflow Release | fatto |
+| G3 — Verifica, misura e chiusura | in corso |
 
 - Data: 2026-12-29
 - Timebox: 1 sessione
@@ -112,6 +112,21 @@ ciò che è cambiato (in pratica il crate `snip-tux`).
 
 **Esito atteso.** Release e build main misurabilmente più veloci, cache sotto
 budget e asset invariati.
+
+## Esito parziale (2026-12-29 2240)
+
+- **G1 — fatto.** In `.github/workflows/ci.yml`, `build-amd64` e `build-arm64`
+  ripristinano `.docker-target/release` con `actions/cache/restore@v6` e lo
+  salvano con `actions/cache/save@v6` solo se il job riesce su
+  `refs/heads/main`; la chiave usa `runner.arch`,
+  `docker/image.lock` + `rust-toolchain.toml` e `Cargo.lock`, con
+  `restore-keys` senza l'hash del lockfile.
+- **G2 — fatto.** In `.github/workflows/release.yml`, `packages-amd64` e
+  `packages-arm64` eseguono solo `actions/cache/restore@v6` con la stessa
+  chiave/restore-keys; nessun salvataggio dai tag.
+- **Validazione locale.** YAML valido con `yaml.safe_load`, `git diff --check`
+  pulito. La verifica su Actions (`main` che salva la cache e rilancio
+  `workflow_dispatch` di `v0.4.3`) resta in G3 dopo il merge della PR.
 
 ## 4. Criteri di accettazione
 
