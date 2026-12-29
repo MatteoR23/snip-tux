@@ -130,11 +130,16 @@
 
       <section id="install">
         <h2>Install</h2>
-        <p style="color:var(--muted); margin-top:0">0.4 is a public beta. The Debian package and the tarball are available now; Flathub is in progress.</p>
+        <p style="color:var(--muted); margin-top:0">0.4 is a public beta. The signed APT repository and the tarball are available now; Flathub is in progress.</p>
         <div class="install">
           <div>
-            <h3>Debian 13</h3>
-            <pre><code>sudo apt install ./snip-tux_0.4.2-1_amd64.deb
+            <h3>Debian 13 — APT</h3>
+            <pre><code>sudo install -d -m 0755 /etc/apt/keyrings
+curl -fsSL https://matteor23.github.io/snip-tux/apt/snip-tux-archive-keyring.gpg \
+  | sudo tee /etc/apt/keyrings/snip-tux.gpg &gt;/dev/null
+echo "deb [signed-by=/etc/apt/keyrings/snip-tux.gpg] https://matteor23.github.io/snip-tux/apt trixie main" \
+  | sudo tee /etc/apt/sources.list.d/snip-tux.list
+sudo apt update &amp;&amp; sudo apt install snip-tux
 snip-tux --doctor</code></pre>
           </div>
           <div>
@@ -144,6 +149,7 @@ cd snip-tux-0.4.2-linux-x86_64
 sudo ./install.sh</code></pre>
           </div>
         </div>
+        <p style="margin-top:16px;color:var(--muted)">Direct <code>.deb</code> downloads remain on <a href="https://github.com/MatteoR23/snip-tux/releases/latest">GitHub Releases</a>. Verify the APT key fingerprint <code>DF7D A55F 2F04 0560 C70A 7C77 DEAB CE5A F64F 2B04</code> before adding the repository.</p>
         <p style="margin-top:16px;color:var(--muted)">Flathub, when accepted:</p>
         <pre><code>flatpak install flathub io.github.MatteoR23.snip_tux</code></pre>
       </section>

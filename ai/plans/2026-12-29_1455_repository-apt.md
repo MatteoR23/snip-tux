@@ -2,20 +2,20 @@
 
 ## Stato avanzamento
 
-- Stato: pronto
-- Avanzamento: 0/6 passi (0%)
-- Ultimo aggiornamento: 2026-12-29 1455
-- In corso: —
-- Bloccato da: —
-- Prossima azione: Scegliere l'alternativa di hosting (A, B, C o D) e rispondere con ok
+- Stato: in corso
+- Avanzamento: 4/6 passi (67%)
+- Ultimo aggiornamento: 2026-12-29 1502
+- In corso: A4 — Verifica end-to-end Debian 13
+- Bloccato da: merge della PR e cambio della sorgente Pages a GitHub Actions
+- Prossima azione: Aprire la PR per la revisione dell'autore
 
 | Passo | Stato |
 |---|---|
-| A0 — Scelta hosting e prerequisiti | da fare |
-| A1 — Repository APT e pubblicazione | da fare |
-| A2 — Integrazione nel workflow di release | da fare |
-| A3 — Documentazione e landing | da fare |
-| A4 — Verifica end-to-end Debian 13 | da fare |
+| A0 — Scelta hosting e prerequisiti | fatto |
+| A1 — Repository APT e pubblicazione | fatto |
+| A2 — Integrazione nel workflow di release | fatto |
+| A3 — Documentazione e landing | fatto |
+| A4 — Verifica end-to-end Debian 13 | in corso |
 | A5 — Chiusura della fase | da fare |
 
 - Data: 2026-12-29
@@ -73,6 +73,8 @@ floor GTK/libadwaita, pin delle dipendenze, piattaforme supportate o metadati di
 packaging.
 
 ## 3. Scelta richiesta: alternative di hosting
+
+**Scelta approvata dall'autore: A — GitHub Pages via Actions.**
 
 ### A — GitHub Pages via Actions (consigliata)
 
@@ -396,3 +398,38 @@ documentato.
 - GitHub Pages con Actions: <https://docs.github.com/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site>
 - Cloudflare Pages limits: <https://developers.cloudflare.com/pages/platform/limits/>
 - Cloudsmith pricing: <https://cloudsmith.com/pricing>
+
+## 11. Esito parziale (2026-12-29 1502)
+
+- **Scelta:** A — GitHub Pages via Actions.
+- **A0 — fatto.** Chiave GPG dedicata dell'archivio generata offline
+  (`Snip Tux Archive <apt@snip-tux.invalid>`, impronta
+  `DF7D A55F 2F04 0560 C70A  7C77 DEAB CE5A F64F 2B04`); chiave privata caricata
+  nel secret `APT_GPG_PRIVATE_KEY` dell'environment `apt-release`, con branch
+  policy limitata a `main`; backup locale tenuto fuori dal repository. La
+  sorgente Pages resta da cambiare a GitHub Actions dopo il merge.
+- **A1 — fatto.** `tools/apt-repo.sh` genera pool, `Packages`/`Packages.gz`,
+  `Release`, `InRelease`, `Release.gpg` e keyring pubblico; test headless in
+  `tests/apt-repo.sh` con pacchetti fixture, `gpgv`, `apt-get update`,
+  simulazione install, download e indice manomesso rifiutato. Provato anche su
+  `.deb` reali di `v0.4.1` e `v0.4.2`: sito locale 7,5 MB, 13 file.
+- **A2 — fatto.** Il deploy è in `.github/workflows/pages.yml` con trigger
+  `workflow_run` dopo `Release` (e su push `docs/**` o dispatch), non in un job
+  di `release.yml`: l'environment `github-pages` esiste già con branch policy
+  `main`/`gh-pages` e `workflow_run` gira nel contesto del branch di default,
+  quindi evita di aggiungere un job al workflow di release e lascia invariati
+  release e asset. Il job usa l'environment `apt-release`, raccoglie le ultime
+  due release stabili con `.deb` e pubblica landing + `/apt` come artifact
+  Pages; deploy idempotente con concurrency group `pages`. Aggiunto il job CI
+  `apt-repo` per shellcheck e test.
+- **A3 — fatto.** Aggiornati `docs/install.md`, README, `docs/index.html`,
+  `docs/launch/press-kit.md` con i comandi `signed-by` e l'impronta della
+  chiave; aggiunto `docs/apt-repository.md` con layout, firma, rotazione e
+  comandi di verifica locali.
+- **A4 — in corso.** Verifiche locali di generatore, firma, selezione release,
+  sito e YAML completate; nessuna modifica a `src/`, `Cargo.toml` o
+  `Cargo.lock`, quindi la suite Docker non è stata eseguita su indicazione
+  dell'autore. Manca il deploy pubblico dopo merge, il cambio della sorgente
+  Pages a GitHub Actions e la prova `apt install`/`apt upgrade` da URL
+  pubblico su Debian 13.
+- **A5 — da fare.**
