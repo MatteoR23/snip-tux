@@ -2,18 +2,18 @@
 
 ## Stato avanzamento
 
-- Stato: in corso
-- Avanzamento: 2/3 passi (67%)
-- Ultimo aggiornamento: 2026-12-29 2240
-- In corso: G3 — Verifica, misura e chiusura
+- Stato: completato
+- Avanzamento: 3/3 passi (100%)
+- Ultimo aggiornamento: 2026-12-29 2248
+- In corso: —
 - Bloccato da: —
-- Prossima azione: mergiare la PR e verificare cache su `main` e rilancio Release
+- Prossima azione: —
 
 | Passo | Stato |
 |---|---|
 | G1 — Cache del target release salvata da `main` | fatto |
 | G2 — Restore read-only nel workflow Release | fatto |
-| G3 — Verifica, misura e chiusura | in corso |
+| G3 — Verifica, misura e chiusura | fatto |
 
 - Data: 2026-12-29
 - Timebox: 1 sessione
@@ -125,17 +125,29 @@ budget e asset invariati.
   `packages-arm64` eseguono solo `actions/cache/restore@v6` con la stessa
   chiave/restore-keys; nessun salvataggio dai tag.
 - **Validazione locale.** YAML valido con `yaml.safe_load`, `git diff --check`
-  pulito. La verifica su Actions (`main` che salva la cache e rilancio
-  `workflow_dispatch` di `v0.4.3`) resta in G3 dopo il merge della PR.
+  pulito.
+- **G3 — fatto.** PR #10 mergiata in `f8c2fef`.
+  - CI su `main` (run `52619836234`): cache release salvata per entrambe le
+    architetture — amd64 283,227,083 B (~283 MB), arm64 274,553,280 B
+    (~275 MB); `gh cache list` mostra le due entry `release-target-*` solo su
+    `refs/heads/main`; uso totale cache ~1,75 GB su 10 GB.
+  - Rilancio `workflow_dispatch` di `v0.4.3` (run `52620435517`): cache
+    ripristinata con hit esatto in ~4 s; `packages / amd64` **2m14s** (da
+    3m37s, −1m23 / −38%), `packages / arm64` **2m00s** (da 4m06s, −2m06 /
+    −51%), `publish` 12s. Il tempo residuo è soprattutto pull immagine Docker
+    (~54 s) e build del solo crate `snip-tux` con LTO (~50 s).
+  - Asset ripubblicati e verificati: `sha256sum -c SHA256SUMS` OK su tutti e
+    quattro gli asset, `.deb` `0.4.3-1`.
+- **Chiusura.** Piano spostato in `ai/plans/completed/` con `git mv`.
 
 ## 4. Criteri di accettazione
 
-- [ ] CI su `main` salva `.docker-target/release` per amd64 e arm64; PR/branch
+- [x] CI su `main` salva `.docker-target/release` per amd64 e arm64; PR/branch
       non salvano cache proprie.
-- [ ] Il workflow Release ripristina la cache di `main` e non salva cache tag.
-- [ ] Rilancio `workflow_dispatch` di `v0.4.3` più veloce dei 3m37s/4m06s
+- [x] Il workflow Release ripristina la cache di `main` e non salva cache tag.
+- [x] Rilancio `workflow_dispatch` di `v0.4.3` più veloce dei 3m37s/4m06s
       attuali, con asset e checksum validi.
-- [ ] Uso totale della cache sotto 10 GB e nessuna dipendenza nuova nel crate.
+- [x] Uso totale della cache sotto 10 GB e nessuna dipendenza nuova nel crate.
 
 ## 5. Rischi e fallback
 
