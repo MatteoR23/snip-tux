@@ -36,7 +36,8 @@ maintainer scripts are required.
 
 The PKGBUILD lives in `packaging/arch/`. It builds from the release tarball and
 installs the same assets as the Debian package. It is kept in the repository so
-Arch users can build without waiting for an AUR maintainer.
+Arch users can build without waiting for an AUR maintainer. The Release workflow
+updates `pkgver` and `sha256sums` after every published release.
 
 ## Flatpak
 
@@ -45,4 +46,5 @@ targets the GNOME 51 runtime and bundles tesseract and leptonica for OCR. The
 sandbox is portal-first: the capture uses
 `org.freedesktop.portal.Screenshot`, and the tray, autostart and clipboard
 keeper may behave differently from the native package. The release notes list
-the limits.
+the limits. The Release workflow updates the pinned tag and commit after every
+published release.

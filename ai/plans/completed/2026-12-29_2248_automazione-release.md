@@ -2,19 +2,19 @@
 
 ## Stato avanzamento
 
-- Stato: in corso
-- Avanzamento: 0/4 passi (0%)
-- Ultimo aggiornamento: 2026-12-29 2248
-- In corso: R1 — Script di release e test
+- Stato: completato
+- Avanzamento: 4/4 passi (100%)
+- Ultimo aggiornamento: 2026-12-29 2252
+- In corso: —
 - Bloccato da: —
-- Prossima azione: scrivere `tools/release.py` con preparazione, note e pin
+- Prossima azione: —
 
 | Passo | Stato |
 |---|---|
-| R1 — Script di release e test | da fare |
-| R2 — Workflow PR di release, draft e pin | da fare |
-| R3 — Action pinnate a SHA e documentazione | da fare |
-| R4 — Verifica, registro e chiusura | da fare |
+| R1 — Script di release e test | fatto |
+| R2 — Workflow PR di release, draft e pin | fatto |
+| R3 — Action pinnate a SHA e documentazione | fatto |
+| R4 — Verifica, registro e chiusura | fatto |
 
 - Data: 2026-12-29
 - Timebox: 1 sessione
@@ -142,22 +142,47 @@ breaking change, aggiornamento file e pin.
 
 ## 5. Criteri di accettazione
 
-- [ ] Esiste un solo comando manuale (scegliere `bump` e lanciare
+- [x] Esiste un solo comando manuale (scegliere `bump` e lanciare
       `prepare-release.yml`); il merge della PR pubblica la release.
-- [ ] Nessun file di versione, metainfo, man page, note o packaging viene
+- [x] Nessun file di versione, metainfo, man page, note o packaging viene
       modificato a mano prima o dopo la release.
-- [ ] Le note della release sono generate dai Conventional Commit del range
+- [x] Le note della release sono generate dai Conventional Commit del range
       dall'ultimo tag e compaiono in `docs/releases/<ver>.md`, nel corpo della
       release e nel metainfo AppStream.
-- [ ] La release nasce come bozza, riceve tutti gli asset e `SHA256SUMS`, poi
+- [x] La release nasce come bozza, riceve tutti gli asset e `SHA256SUMS`, poi
       viene pubblicata; nessun `--clobber`.
-- [ ] Dopo la pubblicazione `PKGBUILD` e manifest Flatpak sono aggiornati
+- [x] Dopo la pubblicazione `PKGBUILD` e manifest Flatpak sono aggiornati
       automaticamente.
-- [ ] `tag`/versione diversi, versione già taggata, note vuote e release già
+- [x] `tag`/versione diversi, versione già taggata, note vuote e release già
       pubblicata falliscono con errore chiaro.
-- [ ] Tutte le action dei workflow sono pinnate a SHA completo.
-- [ ] Test dello script verdi; YAML validi; nessuna dipendenza nuova nel
+- [x] Tutte le action dei workflow sono pinnate a SHA completo.
+- [x] Test dello script verdi; YAML validi; nessuna dipendenza nuova nel
       crate e nessuna modifica al codice Rust.
+
+## Esito (2026-12-29 2252)
+
+- **R1 — fatto.** `tools/release.py` implementa `bump`, `notes`, `prepare` e
+  `pin` con solo stdlib; `tests/test_release.py` copre parsing, escaping XML,
+  tipi esclusi, breaking change, bump, versioni già taggate, note vuote, commit
+  non convenzionali e pin. Test verdi (3 test) e integrati nel job CI
+  `apt-repository`.
+- **R2 — fatto.** `prepare-release.yml` apre/aggiorna la PR `release/vX`;
+  `release.yml` rileva la versione, crea il tag nello stesso run, costruisce
+  amd64/arm64, pubblica una bozza con asset e `SHA256SUMS`, poi la rende
+  pubblica e pinna packaging su `main`. Rimossi `--clobber` e il trigger su
+  tag; il nome `Release` resta per `workflow_run` di Pages.
+- **R3 — fatto.** Tutti gli `uses` dei workflow sono pinnati a SHA completo con
+  commento versione; documentati flusso e regole note in `CONTRIBUTING.md`,
+  `AGENTS.md`, `packaging/README.md` e `packaging/flatpak/README.md`.
+- **R4 — fatto.** `./docker/run.sh test` verde (202 test Rust, asset validati);
+  dry-run reale di `prepare` e `pin` in worktree temporaneo; `appstreamcli`
+  valida il nuovo metainfo; YAML dei workflow validi con `yaml.safe_load`.
+  Deviazione: `./docker/run.sh pkgbuild` fallisce già su `main` per warning
+  ShellCheck preesistenti nel `PKGBUILD` (SC2148/SC2034/SC2164/SC2154), non
+  introdotti da questa fase e non corretti qui.
+- **Prerequisiti operativi rimasti all'autore:** abilitare Immutable releases
+  nelle impostazioni GitHub e assicurare che Actions possa pushare su `main`
+  per il commit di pin (o configurare un token App/PAT).
 
 ## 6. Rischi e fallback
 

@@ -1,0 +1,94 @@
+name: Prepare Release
+
+# Opens or updates a release pull request. Merging it is the release gate:
+# the Release workflow then tags the commit, builds the packages and publishes
+# the draft release from the generated notes.
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Version bump from the latest tag"
+        required: true
+        default: patch
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: prepare-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: prepare release PR
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Configure git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Compute next version
+        id: version
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: |
+          set -euo pipefail
+          version="$(python3 tools/release.py bump --bump "${BUMP}")"
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+          echo "next version: ${version}"
+
+      - name: Prepare release files
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          python3 tools/release.py prepare --version "${VERSION}"
+          git diff --stat
+
+      - name: Open or update release pull request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          branch="release/v${VERSION}"
+          git checkout -B "${branch}"
+          git add Cargo.toml Cargo.lock data README.md docs packaging
+          git commit -m "chore(release): prepare ${VERSION}"
+
+          if git ls-remote --exit-code --heads origin "${branch}" >/dev/null 2>&1; then
+            git fetch origin "${branch}:refs/remotes/origin/${branch}"
+            git push --force-with-lease="refs/heads/${branch}:refs/remotes/origin/${branch}" \
+              origin "HEAD:refs/heads/${branch}"
+            pr="$(gh pr list --head "${branch}" --json number --jq '.[0].number // empty')"
+            if [[ -n "${pr}" ]]; then
+              echo "updated release PR #${pr}"
+            else
+              gh pr create \
+                --base main \
+                --head "${branch}" \
+                --title "chore(release): release ${VERSION}" \
+                --body "Generated release PR for v${VERSION}. Review the notes and merge to tag and publish."
+            fi
+          else
+            git push origin "HEAD:refs/heads/${branch}"
+            gh pr create \
+              --base main \
+              --head "${branch}" \
+              --title "chore(release): release ${VERSION}" \
+              --body "Generated release PR for v${VERSION}. Review the notes and merge to tag and publish."
+          fi
