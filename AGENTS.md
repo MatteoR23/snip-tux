@@ -138,3 +138,4 @@ The host may have newer GTK; never rely on it for release behavior.
 - Commit the phase plan first, then the implementation.
 - When the work is done, request a pull request. Review always belongs to the
   author: never merge the PR yourself.
+- Pull request titles and descriptions are always written in English.
