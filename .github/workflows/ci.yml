@@ -104,8 +104,23 @@ jobs:
           key: cargo-amd64-${{ hashFiles('Cargo.lock') }}
           restore-keys: cargo-amd64-
 
+      - name: Restore release target cache
+        id: release-target
+        uses: actions/cache/restore@v6
+        with:
+          path: .docker-target/release
+          key: release-target-${{ runner.arch }}-${{ hashFiles('docker/image.lock', 'rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: release-target-${{ runner.arch }}-${{ hashFiles('docker/image.lock', 'rust-toolchain.toml') }}-
+
       - name: Build
         run: ./docker/run.sh build
+
+      - name: Save release target cache
+        if: success() && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v6
+        with:
+          path: .docker-target/release
+          key: ${{ steps.release-target.outputs.cache-primary-key }}
 
   # 0.1 targets X11 on amd64. arm64 must stay buildable, but a missing or
   # queued runner must not block main, so this job is advisory for now.
@@ -132,7 +147,22 @@ jobs:
           key: cargo-arm64-${{ hashFiles('Cargo.lock') }}
           restore-keys: cargo-arm64-
 
+      - name: Restore release target cache
+        id: release-target
+        uses: actions/cache/restore@v6
+        with:
+          path: .docker-target/release
+          key: release-target-${{ runner.arch }}-${{ hashFiles('docker/image.lock', 'rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: release-target-${{ runner.arch }}-${{ hashFiles('docker/image.lock', 'rust-toolchain.toml') }}-
+
       # The manifest covers amd64 and arm64, so the pull picks the native arm64
       # image; nothing is rebuilt.
       - name: Build
         run: ./docker/run.sh build
+
+      - name: Save release target cache
+        if: success() && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v6
+        with:
+          path: .docker-target/release
+          key: ${{ steps.release-target.outputs.cache-primary-key }}
