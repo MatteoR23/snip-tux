@@ -2,18 +2,18 @@
 
 ## Stato avanzamento
 
-- Stato: pronto
-- Avanzamento: 0/3 passi (0%)
-- Ultimo aggiornamento: 2026-12-29 1923
+- Stato: completato
+- Avanzamento: 3/3 passi (100%)
+- Ultimo aggiornamento: 2026-12-29 1934
 - In corso: —
 - Bloccato da: —
-- Prossima azione: F1 — creare il manifest JSON ispirato a Mojitori
+- Prossima azione: —
 
 | Passo | Stato |
 |---|---|
-| F1 — Manifest JSON ispirato a Mojitori | da fare |
-| F2 — Riferimenti e documentazione | da fare |
-| F3 — Verifica e chiusura | da fare |
+| F1 — Manifest JSON ispirato a Mojitori | fatto |
+| F2 — Riferimenti e documentazione | fatto |
+| F3 — Verifica e chiusura | fatto |
 
 - Data: 2026-12-29
 - Timebox: 1 sessione
@@ -115,14 +115,32 @@ bloccanti.
 
 ## 5. Criteri di accettazione
 
-- [ ] `packaging/flatpak/io.github.MatteoR23.snip_tux.json` esiste ed è JSON
+- [x] `packaging/flatpak/io.github.MatteoR23.snip_tux.json` esiste ed è JSON
       valido.
-- [ ] Il vecchio `packaging/flatpak/io.github.MatteoR23.snip_tux.yml` è
+- [x] Il vecchio `packaging/flatpak/io.github.MatteoR23.snip_tux.yml` è
       rimosso.
-- [ ] Il manifest segue la struttura di Mojitori e contiene i moduli e i
+- [x] Il manifest segue la struttura di Mojitori e contiene i moduli e i
       permessi necessari all'app.
-- [ ] Runtime 51, `rust-stable` e `llvm22` sono configurati con i path
+- [x] Runtime 51, `rust-stable` e `llvm22` sono configurati con i path
       verificati.
-- [ ] I riferimenti attivi puntano al `.json`.
-- [ ] Stato del piano aggiornato a `completato` e spostato in
+- [x] I riferimenti attivi puntano al `.json`.
+- [x] Stato del piano aggiornato a `completato` e spostato in
       `ai/plans/completed/`.
+
+## 6. Esito (2026-12-29)
+
+- **F1 — fatto.** Creato `packaging/flatpak/io.github.MatteoR23.snip_tux.json`
+  con struttura Mojitori, runtime GNOME 51, `rust-stable` e `llvm22//26.08`,
+  pin git `v0.4.2` (`fa44c74`), `cleanup` standard (senza `/share/doc` per
+  conservare config example e licenze), `build-options` globale e
+  `cargo-sources.json` rigenerato da `Cargo.lock` (14 crate aggiornati).
+  Rimosso il vecchio `.yml`.
+- **F2 — fatto.** Aggiornati i riferimenti a `.json` in
+  `packaging/flatpak/README.md`, `packaging/README.md` e nel piano lancio 0.4;
+  documentati build verificata, pin git e `llvm22`.
+- **F3 — fatto.** JSON valido; build Flatpak completata con
+  `flatpak-builder 1.4.4` su GNOME 51 (`--version` 0.4.2, `--doctor` con
+  `tessdata=/app/share/tessdata installed=[eng ita osd]`, catture di test
+  rect 320×200 e fullscreen 1280×720). `./docker/run.sh test` passato (197
+  test, clippy pulito). Non verificati nel sandbox: portal Wayland,
+  layer-shell KDE, clipboard keeper e tray.
