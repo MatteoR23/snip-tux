@@ -63,6 +63,21 @@ Runtime selection order:
 The overlay never appears in the captured frames. Cursor capture is disabled by
 default.
 
+## UI session
+
+The GTK process has one window and one capture session, following the Windows
+11 Snipping Tool model. `GtkApplication` provides the D-Bus single instance and
+forwards the activation options through the `command-line` signal. The runtime
+state is `Idle -> Capturing -> Editing`:
+
+- a second activation while `Editing` clears the editor content without saving
+  or copying, hides the window and starts a fresh capture;
+- a second activation while `Capturing` cancels the overlay/capture token and
+  starts one fresh capture after the old one unwinds;
+- the editor window is created once and its content is replaced for each new
+  document;
+- clipboard delivery happens only when a capture completes, once per capture.
+
 ## Overlay placement on X11
 
 GTK4 removed `gtk_window_move` and `gtk_window_resize`, so an application cannot
@@ -117,8 +132,12 @@ editor closes, so image buffers and GTK/GL state are not kept between captures.
 - Single instance: the supervisor owns
   `io.github.MatteoR23.snip_tux.Resident` with `RequestName`; a second
   `--resident` exits quietly. The bus connection must outlive the request.
-- The child is tracked with `glib::child_watch_add_local`; a second activation
-  while a capture is running is ignored.
+- Every tray or shortcut activation spawns the normal UI child. GApplication
+  forwards it to the running UI instance, which follows the single-session
+  rule: one window, one capture. A second activation discards the current
+  capture (editor document or overlay in progress) and starts a new capture in
+  the same window; it never opens another window and never copies the old
+  image again. Children are reaped with `glib::child_watch_add_local`.
 - Measured in the Debian 13 test container: 26 MB RSS / 23 MB PSS at rest, 5
   threads, no GL thread. The same binary built before the clipboard owner
   measures the same, so the owner costs nothing at rest. A held 1920×1080 PNG

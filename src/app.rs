@@ -5,16 +5,19 @@
 //! way: a single invocation is a single capture, and the floating bar over the
 //! frozen desktop switches the mode.
 //!
-//! Single instance comes from `adw::Application` and the application id, so a
-//! second launch re-activates the running process instead of starting a second
-//! capture.
+//! Single instance comes from `adw::Application` and the application id, but
+//! the UI session adds the Windows 11 Snipping Tool rule: one window and one
+//! capture session. A second activation discards the current capture (editor
+//! or overlay in progress) and starts a new capture in the same window; it
+//! never opens a second window and never copies the old image again.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
+use gio::prelude::ApplicationExtManual as _;
 use gtk4::prelude::*;
 use image::RgbaImage;
 use libadwaita as adw;
@@ -28,7 +31,7 @@ use crate::config::{CaptureMode, Config, EditorConfig, FullscreenScope, SaveForm
 use crate::display::{Output, virtual_bounds};
 use crate::editor::style::StyleSaver;
 use crate::editor::{Document, export, window as editor_window};
-use crate::overlay::{self, SelectionMode};
+use crate::overlay::{self, CancelToken, SelectionMode};
 use crate::ui;
 use crate::windows;
 
@@ -40,6 +43,13 @@ pub const APP_NAME: &str = "Snip Tux";
 /// contains our own window is worthless.
 const SETTLE_DELAY: Duration = Duration::from_millis(200);
 
+/// Internal arguments used to forward the parsed activation options through
+/// GApplication's `command-line` signal to the primary instance.
+const ARG_MODE: &str = "--snip-tux-activation-mode";
+const ARG_DELAY: &str = "--snip-tux-activation-delay";
+const ARG_NO_EDITOR: &str = "--snip-tux-activation-no-editor";
+const ARG_CONFIG: &str = "--snip-tux-activation-config";
+
 /// What the command line asked for.
 #[derive(Debug, Clone)]
 pub struct Startup {
@@ -49,63 +59,361 @@ pub struct Startup {
     pub config_path: PathBuf,
 }
 
+/// The single UI session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum UiState {
+    Idle,
+    Capturing,
+    Editing,
+}
+
+/// What one activation should do to the single UI session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ActivationPlan {
+    Start,
+    DiscardAndStart,
+    RestartCapture,
+}
+
+/// Pure state machine for the one-window session.
+#[derive(Debug)]
+struct Session {
+    state: UiState,
+    generation: u64,
+    restart: bool,
+}
+
+impl Session {
+    fn new() -> Self {
+        Self {
+            state: UiState::Idle,
+            generation: 0,
+            restart: false,
+        }
+    }
+
+    #[cfg(test)]
+    fn state(&self) -> UiState {
+        self.state
+    }
+
+    fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    fn start_generation(&mut self) -> u64 {
+        self.generation = self.generation.wrapping_add(1).max(1);
+        self.state = UiState::Capturing;
+        self.restart = false;
+        self.generation
+    }
+
+    fn activate(&mut self) -> ActivationPlan {
+        match self.state {
+            UiState::Idle => {
+                self.start_generation();
+                ActivationPlan::Start
+            }
+            UiState::Editing => {
+                self.start_generation();
+                ActivationPlan::DiscardAndStart
+            }
+            UiState::Capturing => {
+                self.restart = true;
+                ActivationPlan::RestartCapture
+            }
+        }
+    }
+
+    fn restart_pending(&self) -> bool {
+        self.restart
+    }
+
+    fn clear_restart(&mut self) {
+        self.restart = false;
+    }
+
+    /// Turn a pending restart into a fresh capture generation.
+    fn begin_pending_restart(&mut self) -> bool {
+        if !self.restart_pending() {
+            return false;
+        }
+        self.start_generation();
+        true
+    }
+
+    fn finish_capture(&mut self, generation: u64) -> bool {
+        if self.state != UiState::Capturing || self.generation != generation {
+            return false;
+        }
+        self.state = UiState::Editing;
+        true
+    }
+
+    fn cancel_capture(&mut self, generation: u64) -> bool {
+        if self.state != UiState::Capturing || self.generation != generation {
+            return false;
+        }
+        self.state = UiState::Idle;
+        true
+    }
+
+    fn fail_capture(&mut self, generation: u64) -> bool {
+        if self.state != UiState::Capturing || self.generation != generation {
+            return false;
+        }
+        self.state = UiState::Editing;
+        true
+    }
+
+    fn set_editing(&mut self) {
+        self.state = UiState::Editing;
+        self.restart = false;
+    }
+
+    fn set_idle(&mut self) {
+        self.state = UiState::Idle;
+        self.restart = false;
+    }
+
+    fn editor_closed(&mut self) {
+        if self.state == UiState::Editing {
+            self.state = UiState::Idle;
+        }
+    }
+}
+
 /// Runtime state shared by every activation.
-///
-/// The supervisor starts a capture by launching this process; `capturing`
-/// stops a second activation from stacking another overlay on top of the
-/// first.
 struct Runtime {
-    startup: Startup,
-    capturing: Cell<bool>,
+    startup: RefCell<Startup>,
+    session: RefCell<Session>,
+    /// Cancellation handle for the capture/overlay currently in flight.
+    active_cancel: RefCell<Option<CancelToken>>,
+    /// The single application window, reused for every capture.
+    window: RefCell<Option<adw::ApplicationWindow>>,
     /// The editor style shared by every window, so a choice survives the next
     /// capture. Created on first use, after the configuration is loaded.
     editor_style: RefCell<Option<Rc<RefCell<EditorConfig>>>>,
     style_saver: RefCell<Option<Rc<StyleSaver>>>,
 }
 
+impl Runtime {
+    fn new(startup: Startup) -> Self {
+        Self {
+            startup: RefCell::new(startup),
+            session: RefCell::new(Session::new()),
+            active_cancel: RefCell::new(None),
+            window: RefCell::new(None),
+            editor_style: RefCell::new(None),
+            style_saver: RefCell::new(None),
+        }
+    }
+
+    fn startup(&self) -> Startup {
+        self.startup.borrow().clone()
+    }
+
+    fn set_startup(&self, startup: Startup) {
+        *self.startup.borrow_mut() = startup;
+    }
+
+    fn cancel_active_capture(&self) {
+        let cancel = self.active_cancel.borrow().clone();
+        if let Some(cancel) = cancel {
+            cancel.cancel();
+        }
+    }
+
+    /// The shared editor style and its writer, created on first use.
+    fn style(&self, editor: EditorConfig) -> (Rc<RefCell<EditorConfig>>, Rc<StyleSaver>) {
+        let mut style = self.editor_style.borrow_mut();
+        if style.is_none() {
+            *style = Some(Rc::new(RefCell::new(editor)));
+            *self.style_saver.borrow_mut() =
+                Some(StyleSaver::new(self.startup.borrow().config_path.clone()));
+        }
+
+        (
+            Rc::clone(style.as_ref().expect("initialised above")),
+            Rc::clone(
+                self.style_saver
+                    .borrow()
+                    .as_ref()
+                    .expect("initialised above"),
+            ),
+        )
+    }
+}
+
+/// Encode the activation options for GApplication's command-line forwarding.
+///
+/// The first element is `argv[0]`: `g_application_run` treats it as the
+/// program name, not as an option to parse.
+fn startup_args(startup: &Startup) -> Vec<String> {
+    let mut args = vec!["snip-tux".to_owned()];
+    if let Some(mode) = startup.mode {
+        args.push(ARG_MODE.to_owned());
+        args.push(mode_arg(mode).to_owned());
+    }
+    args.push(ARG_DELAY.to_owned());
+    args.push(startup.delay.as_secs().to_string());
+    if !startup.open_editor {
+        args.push(ARG_NO_EDITOR.to_owned());
+    }
+    args.push(ARG_CONFIG.to_owned());
+    args.push(startup.config_path.to_string_lossy().into_owned());
+    args
+}
+
+fn mode_arg(mode: CaptureMode) -> &'static str {
+    match mode {
+        CaptureMode::Rectangle => "rectangle",
+        CaptureMode::Window => "window",
+        CaptureMode::Fullscreen => "fullscreen",
+        CaptureMode::Freeform => "freeform",
+    }
+}
+
+fn parse_mode(value: &str) -> Option<CaptureMode> {
+    match value {
+        "rectangle" => Some(CaptureMode::Rectangle),
+        "window" => Some(CaptureMode::Window),
+        "fullscreen" => Some(CaptureMode::Fullscreen),
+        "freeform" => Some(CaptureMode::Freeform),
+        _ => None,
+    }
+}
+
+/// Decode the forwarded activation options. Unknown tokens (including argv[0])
+/// are ignored; if no activation token is present the fallback is kept.
+fn startup_from_args(args: &[String], fallback: &Startup) -> Startup {
+    let mut saw_any = false;
+    let mut mode = None;
+    let mut delay = Duration::ZERO;
+    let mut open_editor = true;
+    let mut config_path = fallback.config_path.clone();
+
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        match arg.as_str() {
+            ARG_MODE => {
+                saw_any = true;
+                mode = iter.next().and_then(|value| parse_mode(value));
+            }
+            ARG_DELAY => {
+                saw_any = true;
+                delay = iter
+                    .next()
+                    .and_then(|value| value.parse::<u64>().ok())
+                    .map(Duration::from_secs)
+                    .unwrap_or(Duration::ZERO);
+            }
+            ARG_NO_EDITOR => {
+                saw_any = true;
+                open_editor = false;
+            }
+            ARG_CONFIG => {
+                saw_any = true;
+                if let Some(value) = iter.next() {
+                    config_path = PathBuf::from(value);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    if !saw_any {
+        return fallback.clone();
+    }
+
+    Startup {
+        mode,
+        delay,
+        open_editor,
+        config_path,
+    }
+}
+
 /// Run the GTK application. Blocks until it exits.
 pub fn run(startup: Startup) -> glib::ExitCode {
-    let application = adw::Application::builder().application_id(APP_ID).build();
+    let application = adw::Application::builder()
+        .application_id(APP_ID)
+        .flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE)
+        .build();
 
     application.connect_startup(|_| ui::install_styles());
 
-    let runtime = Rc::new(Runtime {
-        startup,
-        capturing: Cell::new(false),
-        editor_style: RefCell::new(None),
-        style_saver: RefCell::new(None),
-    });
+    let runtime = Rc::new(Runtime::new(startup));
+    let args = startup_args(&runtime.startup());
+
+    {
+        let runtime = Rc::clone(&runtime);
+        application.connect_command_line(move |application, command_line| {
+            let arguments: Vec<String> = command_line
+                .arguments()
+                .iter()
+                .map(|argument| argument.to_string_lossy().into_owned())
+                .collect();
+            let fallback = runtime.startup();
+            runtime.set_startup(startup_from_args(&arguments, &fallback));
+            application.activate();
+            glib::ExitCode::SUCCESS
+        });
+    }
+
     application.connect_activate(move |application| {
         activate(application, Rc::clone(&runtime));
     });
 
     // clap already parsed the process arguments; GTK must not parse them again
-    // or it rejects our own flags with "Unknown option".
-    application.run_with_args::<&str>(&[])
+    // or it rejects our own flags with "Unknown option". The internal activation
+    // tokens are only for the command-line signal forwarding.
+    application.run_with_args(&args)
 }
 
 fn activate(application: &adw::Application, runtime: Rc<Runtime>) {
-    let mut config = match Config::load_or_create(&runtime.startup.config_path) {
+    let plan = runtime.session.borrow_mut().activate();
+    match plan {
+        ActivationPlan::Start => {}
+        ActivationPlan::DiscardAndStart => {
+            discard_current_capture(&runtime);
+        }
+        ActivationPlan::RestartCapture => {
+            runtime.cancel_active_capture();
+            return;
+        }
+    }
+
+    start_activation(application, runtime);
+}
+
+/// Discard the current editor document and hide the shared window. Nothing is
+/// saved to disk, flushed or copied: the next capture replaces it.
+fn discard_current_capture(runtime: &Runtime) {
+    let window = runtime.window.borrow().clone();
+    if let Some(window) = window {
+        editor_window::discard(&window);
+    }
+}
+
+fn start_activation(application: &adw::Application, runtime: Rc<Runtime>) {
+    let startup = runtime.startup();
+    let mut config = match Config::load_or_create(&startup.config_path) {
         Ok(config) => config,
         Err(error) => {
             show_error(
                 application,
+                &runtime,
                 &format!(
                     "The configuration file {} cannot be used:\n{error:#}",
-                    runtime.startup.config_path.display()
+                    startup.config_path.display()
                 ),
             );
             return;
         }
     };
 
-    if runtime.capturing.replace(true) {
-        // A capture already owns the screen; a second activation must not
-        // stack a second canvas on top of it.
-        return;
-    }
-
-    let mode = runtime.startup.mode.unwrap_or(config.capture.mode);
+    let mode = startup.mode.unwrap_or(config.capture.mode);
     tracing::debug!(?mode, "activate: starting capture");
 
     let wayland = capture::is_wayland_session();
@@ -117,7 +425,7 @@ fn activate(application: &adw::Application, runtime: Rc<Runtime>) {
     // The one-time question needs an interactive launch: `--no-editor` is the
     // scripting path and must not block on a dialog. When it is skipped,
     // `asked` stays false and the next interactive launch asks.
-    if !config.tray.asked && runtime.startup.open_editor && capture::tray_supported() {
+    if !config.tray.asked && startup.open_editor && capture::tray_supported() {
         ask_about_tray(application, mode, Rc::clone(&runtime), config);
         return;
     }
@@ -126,10 +434,10 @@ fn activate(application: &adw::Application, runtime: Rc<Runtime>) {
     // at the end of the capture does not have to wait for a cold process.
     let policy = clipboard::policy(clipboard::manager_available(), config.tray.enabled, wayland);
     if policy == clipboard::Policy::OwnSelection && config.after_capture.copy {
-        clipboard_owner::ensure_running(&runtime.startup.config_path);
+        clipboard_owner::ensure_running(&startup.config_path);
     }
 
-    begin_capture(application, mode, Rc::clone(&runtime), config);
+    begin_capture(application, mode, runtime, config);
 }
 
 /// Ask once whether the background clipboard keeper is wanted.
@@ -172,7 +480,8 @@ fn ask_about_tray(
             let mut config = config;
             config.tray.enabled = enabled;
             config.tray.asked = true;
-            if let Err(error) = config.save(&runtime.startup.config_path) {
+            let config_path = runtime.startup.borrow().config_path.clone();
+            if let Err(error) = config.save(&config_path) {
                 tracing::warn!("could not save the tray choice: {error:#}");
             }
 
@@ -180,7 +489,7 @@ fn ask_about_tray(
                 if let Err(error) = autostart::enable() {
                     tracing::warn!("could not install the autostart entry: {error:#}");
                 }
-                clipboard_owner::ensure_running(&runtime.startup.config_path);
+                clipboard_owner::ensure_running(&config_path);
             } else if let Err(error) = autostart::disable() {
                 tracing::warn!("could not remove the autostart entry: {error:#}");
             }
@@ -191,28 +500,6 @@ fn ask_about_tray(
     );
 }
 
-impl Runtime {
-    /// The shared editor style and its writer, created on first use.
-    fn style(&self, editor: EditorConfig) -> (Rc<RefCell<EditorConfig>>, Rc<StyleSaver>) {
-        let mut style = self.editor_style.borrow_mut();
-        if style.is_none() {
-            *style = Some(Rc::new(RefCell::new(editor)));
-            *self.style_saver.borrow_mut() =
-                Some(StyleSaver::new(self.startup.config_path.clone()));
-        }
-
-        (
-            Rc::clone(style.as_ref().expect("initialised above")),
-            Rc::clone(
-                self.style_saver
-                    .borrow()
-                    .as_ref()
-                    .expect("initialised above"),
-            ),
-        )
-    }
-}
-
 fn begin_capture(
     application: &adw::Application,
     mode: CaptureMode,
@@ -220,35 +507,74 @@ fn begin_capture(
     config: Config,
 ) {
     let (style, saver) = runtime.style(config.editor.clone());
+    let startup = runtime.startup();
+    let generation = {
+        let mut session = runtime.session.borrow_mut();
+        session.clear_restart();
+        session.generation()
+    };
+
     // The capture runs with no window on screen. GtkApplication releases its own
     // hold when the last window closes, and with none ever created the main loop
     // would end before the timeout fires, so hold the application for the
-    // duration of the capture.
+    // duration of the capture (and across a restart).
     let hold = application.hold();
+    let cancel = CancelToken::new();
+    *runtime.active_cancel.borrow_mut() = Some(cancel.clone());
 
     let application = application.clone();
-    glib::timeout_add_local_once(runtime.startup.delay + SETTLE_DELAY, move || {
-        match capture(mode, &config) {
+    let runtime = Rc::clone(&runtime);
+    glib::timeout_add_local_once(startup.delay + SETTLE_DELAY, move || {
+        // A second activation arrived during the settle delay: skip the old
+        // capture and start the new one before releasing the old hold.
+        if runtime.session.borrow_mut().begin_pending_restart() {
+            runtime.active_cancel.borrow_mut().take();
+            start_activation(&application, Rc::clone(&runtime));
+            drop(hold);
+            return;
+        }
+
+        let result = capture(mode, &config, &cancel);
+        runtime.active_cancel.borrow_mut().take();
+
+        // A second activation during the overlay discards this result (even a
+        // just-confirmed selection) and starts a fresh capture without copying.
+        if runtime.session.borrow_mut().begin_pending_restart() {
+            drop(result);
+            start_activation(&application, Rc::clone(&runtime));
+            drop(hold);
+            return;
+        }
+
+        match result {
             Ok(Some(document)) => {
-                runtime.capturing.set(false);
-                finish(
-                    application.clone(),
-                    document,
-                    &runtime.startup,
-                    &config,
-                    Rc::clone(&style),
-                    Rc::clone(&saver),
-                );
+                if runtime.session.borrow_mut().finish_capture(generation) {
+                    finish(
+                        application.clone(),
+                        document,
+                        &startup,
+                        &config,
+                        Rc::clone(&runtime),
+                        style,
+                        saver,
+                    );
+                }
             }
             Ok(None) => {
-                runtime.capturing.set(false);
-                // Cancelled: nothing to show.
-                application.quit();
+                if runtime.session.borrow_mut().cancel_capture(generation) {
+                    // Cancelled: nothing to show, and nothing to keep alive.
+                    close_window(&application, &runtime);
+                }
             }
             Err(error) => {
-                runtime.capturing.set(false);
-                eprintln!("error: {error:#}");
-                show_error(&application, &format!("Capture failed:\n{error:#}"));
+                if runtime.session.borrow_mut().fail_capture(generation) {
+                    eprintln!("error: {error:#}");
+                    show_error(
+                        &application,
+                        &runtime,
+                        &format!("Capture failed:\n{error:#}"),
+                    );
+                }
             }
         }
         // Releasing the last hold lets the application exit when no window is
@@ -286,7 +612,7 @@ fn capturable_windows() -> Vec<windows::WindowInfo> {
 }
 
 /// Capture and compose, without touching GTK application state.
-fn capture(mode: CaptureMode, config: &Config) -> Result<Option<Document>> {
+fn capture(mode: CaptureMode, config: &Config, cancel: &CancelToken) -> Result<Option<Document>> {
     let mut source = capture::connect()?;
     let frames = source.capture_all()?;
     let outputs: Vec<Output> = frames.iter().map(|frame| frame.output.clone()).collect();
@@ -330,10 +656,11 @@ fn capture(mode: CaptureMode, config: &Config) -> Result<Option<Document>> {
                 );
             }
 
-            let confirmed = match overlay::select(selection_mode(mode), &frames, &candidates)? {
-                overlay::Outcome::Cancelled => return Ok(None),
-                overlay::Outcome::Selected(confirmed) => confirmed,
-            };
+            let confirmed =
+                match overlay::select(selection_mode(mode), &frames, &candidates, cancel)? {
+                    overlay::Outcome::Cancelled => return Ok(None),
+                    overlay::Outcome::Selected(confirmed) => confirmed,
+                };
 
             let mut composition = compose_selection(&frames, &outputs, confirmed.rect)
                 .context("the selection does not overlap any output")?;
@@ -352,6 +679,7 @@ fn finish(
     document: Document,
     startup: &Startup,
     config: &Config,
+    runtime: Rc<Runtime>,
     style: Rc<RefCell<EditorConfig>>,
     saver: Rc<StyleSaver>,
 ) {
@@ -388,13 +716,16 @@ fn finish(
     }
 
     if startup.open_editor && config.after_capture.open_editor {
-        editor_window::open(&application, document, config.clone(), style, saver);
+        let window = ensure_window(&application, &runtime);
+        runtime.session.borrow_mut().set_editing();
+        editor_window::show(&window, document, config.clone(), style, saver);
         return;
     }
 
     // No editor: the capture is done. The supervisor starts a fresh process
     // for the next shortcut, so this one exits.
-    application.quit();
+    runtime.session.borrow_mut().set_idle();
+    close_window(&application, &runtime);
 }
 
 /// Copy according to the effective policy, with GDK as the safety net.
@@ -448,14 +779,40 @@ fn save_image(image: &RgbaImage, config: &Config) -> Result<PathBuf> {
     Ok(path)
 }
 
+/// Return the shared application window, creating it on first use.
+fn ensure_window(application: &adw::Application, runtime: &Rc<Runtime>) -> adw::ApplicationWindow {
+    if let Some(window) = runtime.window.borrow().as_ref() {
+        return window.clone();
+    }
+
+    let window = editor_window::create(application);
+    let weak = Rc::downgrade(runtime);
+    window.connect_close_request(move |_| {
+        if let Some(runtime) = weak.upgrade() {
+            if let Some(saver) = runtime.style_saver.borrow().as_ref() {
+                saver.flush();
+            }
+            runtime.window.borrow_mut().take();
+            runtime.session.borrow_mut().editor_closed();
+        }
+        glib::Propagation::Proceed
+    });
+    *runtime.window.borrow_mut() = Some(window.clone());
+    window
+}
+
+/// Close the shared window (if any) and quit the process.
+fn close_window(application: &adw::Application, runtime: &Runtime) {
+    let window = runtime.window.borrow_mut().take();
+    if let Some(window) = window {
+        window.close();
+    }
+    application.quit();
+}
+
 /// A minimal error window: no dialogs, so it works before any window exists.
-fn show_error(application: &adw::Application, message: &str) {
-    let window = adw::ApplicationWindow::builder()
-        .application(application)
-        .title(APP_NAME)
-        .default_width(560)
-        .default_height(220)
-        .build();
+fn show_error(application: &adw::Application, runtime: &Rc<Runtime>, message: &str) {
+    let window = ensure_window(application, runtime);
 
     let toolbar_view = adw::ToolbarView::new();
     toolbar_view.add_top_bar(&adw::HeaderBar::new());
@@ -481,8 +838,8 @@ fn show_error(application: &adw::Application, message: &str) {
 
     toolbar_view.set_content(Some(&box_));
     window.set_content(Some(&toolbar_view));
-    ui::apply_window_icon(&window);
     window.present();
+    runtime.session.borrow_mut().set_editing();
 }
 
 /// Map the config capture mode to the overlay's selection mode.
@@ -514,5 +871,97 @@ mod tests {
             selection_mode(CaptureMode::Freeform),
             SelectionMode::Freeform
         );
+    }
+
+    #[test]
+    fn activation_from_idle_starts_a_capture() {
+        let mut session = Session::new();
+        assert_eq!(session.state(), UiState::Idle);
+        assert_eq!(session.activate(), ActivationPlan::Start);
+        assert_eq!(session.state(), UiState::Capturing);
+    }
+
+    #[test]
+    fn activation_while_editing_discards_and_starts_a_new_generation() {
+        let mut session = Session::new();
+        session.activate();
+        let first = session.generation();
+        assert!(session.finish_capture(first));
+        assert_eq!(session.state(), UiState::Editing);
+
+        assert_eq!(session.activate(), ActivationPlan::DiscardAndStart);
+        assert_eq!(session.state(), UiState::Capturing);
+        assert_ne!(session.generation(), first);
+        assert!(!session.finish_capture(first), "old capture must be stale");
+    }
+
+    #[test]
+    fn activation_while_capturing_requests_one_restart() {
+        let mut session = Session::new();
+        session.activate();
+        let first = session.generation();
+
+        assert_eq!(session.activate(), ActivationPlan::RestartCapture);
+        assert!(session.restart_pending());
+        assert_eq!(session.generation(), first, "old capture still unwinding");
+
+        assert!(session.begin_pending_restart());
+        assert_eq!(session.state(), UiState::Capturing);
+        assert!(!session.restart_pending());
+        assert!(session.generation() != first);
+        assert!(!session.begin_pending_restart(), "restart consumed once");
+    }
+
+    #[test]
+    fn a_capture_finishes_only_once() {
+        let mut session = Session::new();
+        session.activate();
+        let generation = session.generation();
+
+        assert!(session.finish_capture(generation));
+        assert_eq!(session.state(), UiState::Editing);
+        assert!(
+            !session.finish_capture(generation),
+            "a second finish must not copy again"
+        );
+    }
+
+    #[test]
+    fn activation_options_round_trip_through_command_line_arguments() {
+        let startup = Startup {
+            mode: Some(CaptureMode::Window),
+            delay: Duration::from_secs(3),
+            open_editor: false,
+            config_path: PathBuf::from("/tmp/snip-tux-test.toml"),
+        };
+        let fallback = Startup {
+            mode: Some(CaptureMode::Fullscreen),
+            delay: Duration::from_secs(9),
+            open_editor: true,
+            config_path: PathBuf::from("/tmp/other.toml"),
+        };
+
+        let encoded = startup_args(&startup);
+        assert_eq!(encoded.first().map(String::as_str), Some("snip-tux"));
+        let parsed = startup_from_args(&encoded, &fallback);
+        assert_eq!(parsed.mode, Some(CaptureMode::Window));
+        assert_eq!(parsed.delay, Duration::from_secs(3));
+        assert!(!parsed.open_editor);
+        assert_eq!(parsed.config_path, PathBuf::from("/tmp/snip-tux-test.toml"));
+    }
+
+    #[test]
+    fn unknown_arguments_keep_the_fallback_startup() {
+        let fallback = Startup {
+            mode: Some(CaptureMode::Freeform),
+            delay: Duration::from_secs(1),
+            open_editor: true,
+            config_path: PathBuf::from("/tmp/fallback.toml"),
+        };
+        let parsed = startup_from_args(&["/usr/bin/snip-tux".to_owned()], &fallback);
+        assert_eq!(parsed.mode, fallback.mode);
+        assert_eq!(parsed.delay, fallback.delay);
+        assert_eq!(parsed.open_editor, fallback.open_editor);
+        assert_eq!(parsed.config_path, fallback.config_path);
     }
 }

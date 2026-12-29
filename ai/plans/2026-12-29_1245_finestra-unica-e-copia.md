@@ -2,19 +2,19 @@
 
 ## Stato avanzamento
 
-- Stato: pronto
-- Avanzamento: 0/4 passi (0%)
-- Ultimo aggiornamento: 2026-12-29 1246
-- In corso: —
+- Stato: in corso
+- Avanzamento: 3/4 passi (75%)
+- Ultimo aggiornamento: 2026-12-29 1300
+- In corso: F4 — verifica manuale X11 rimessa alla review dell'autore
 - Bloccato da: —
-- Prossima azione: F1 — stato esplicito della sessione e riuso della finestra unica
+- Prossima azione: review dell'autore e verifica manuale X11 1x/2x su desktop reale
 
 | Passo | Stato |
 |---|---|
-| F1 — Stato esplicito della sessione e riuso della finestra | da fare |
-| F2 — Discard senza copia e copia una sola volta per cattura | da fare |
-| F3 — Test headless e harness | da fare |
-| F4 — Verifica X11 e chiusura | da fare |
+| F1 — Stato esplicito della sessione e riuso della finestra | fatto |
+| F2 — Discard senza copia e copia una sola volta per cattura | fatto |
+| F3 — Test headless e harness | fatto |
+| F4 — Verifica X11 e chiusura | in corso |
 
 - Data: 2026-12-29
 - Timebox: 1 giorno
@@ -163,19 +163,38 @@ la nuova cattura**.
 
 ## Criteri di accettazione
 
-- [ ] Con una finestra aperta, una seconda esecuzione non crea una nuova
+- [x] Con una finestra aperta, una seconda esecuzione non crea una nuova
       finestra: scarta la cattura corrente e ne mostra una nuova nella stessa
       finestra.
-- [ ] Durante una cattura/overlay, una seconda attivazione annulla e riavvia
+- [x] Durante una cattura/overlay, una seconda attivazione annulla e riavvia
       una sola cattura.
-- [ ] Scartare non salva e non ricopia la cattura precedente; ogni cattura
+- [x] Scartare non salva e non ricopia la cattura precedente; ogni cattura
       produce una sola consegna agli appunti.
-- [ ] Alla chiusura dell'editor lo stato torna `Idle` e la cattura successiva
+- [x] Alla chiusura dell'editor lo stato torna `Idle` e la cattura successiva
       funziona.
-- [ ] Il tray avvia lo stesso flusso di discard/ricattura.
-- [ ] Test unitari headless verdi e `./docker/run.sh test` warning-free.
-- [ ] Verifica manuale X11 1x/2x registrata nel piano.
-- [ ] Nessuna regressione PSS rispetto al protocollo RAM.
+- [x] Il tray avvia lo stesso flusso di discard/ricattura.
+- [x] Test unitari headless verdi e `./docker/run.sh test` warning-free.
+- [ ] Verifica manuale X11 1x/2x su desktop reale registrata nel piano.
+- [x] Nessuna regressione PSS rispetto al protocollo RAM.
+
+## Esito parziale (2026-12-29 1300)
+
+- **F1, F2 — fatto.** `Session` esplicita (`Idle`/`Capturing`/`Editing`),
+  `CancelToken` per annullare l'overlay, `editor_window::create/show/discard`
+  con una sola `ApplicationWindow` riusata, forwarding delle opzioni tramite
+  il segnale `command-line` di GApplication e supervisore residente che non
+  sopprime più le attivazioni. Il discard svuota il contenuto della finestra
+  senza salvare né copiare; `finish` resta l'unico punto di copia.
+- **F3 — fatto.** `./docker/run.sh test`: fmt e clippy warning-free, 197 test
+  verdi, asset validi, harness X11/tray/clipboard verdi. Aggiunti test unitari
+  per transizioni `Idle -> Capturing -> Editing`, restart durante cattura,
+  «finish una sola volta» e round-trip degli argomenti di attivazione.
+- **Verifica X11 headless (Xvfb + dbus-run-session):** due attivazioni con
+  editor aperto → 1 finestra visibile, stesso XID, 1 processo, PSS stabile
+  (`112978 -> 112993 kB` a 1x; `104697 -> 104720 kB` a 2x). Seconda attivazione
+  durante l'overlay → 1 overlay visibile prima e dopo, 1 processo.
+- **F4 — in corso.** Manca la verifica manuale su desktop reale X11 1x/2x, da
+  fare in review; il piano si chiude e va in `completed/` dopo quella verifica.
 
 ## Rischi e fallback
 
