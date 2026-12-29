@@ -62,7 +62,7 @@ Debian 13:
 sudo install -d -m 0755 /etc/apt/keyrings
 curl -fsSL https://matteor23.github.io/snip-tux/apt/snip-tux-archive-keyring.gpg \
   | sudo tee /etc/apt/keyrings/snip-tux.gpg >/dev/null
-echo "deb [signed-by=/etc/apt/keyrings/snip-tux.gpg] https://matteor23.github.io/snip-tux/apt trixie main" \
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/snip-tux.gpg] https://matteor23.github.io/snip-tux/apt trixie main" \
   | sudo tee /etc/apt/sources.list.d/snip-tux.list
 sudo apt update && sudo apt install snip-tux
 snip-tux --doctor
