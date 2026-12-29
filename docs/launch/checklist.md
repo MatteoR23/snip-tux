@@ -20,6 +20,7 @@
 - [x] `v0.4.0` release published with `.deb`, tarball and checksums.
 - [x] `v0.4.1` release published with the aligned App ID.
 - [x] `v0.4.2` release published with the single-window fix.
+- [x] `v0.4.3` release published with the OCR/Ctrl+C fix and APT repository.
 - [x] Pinned feedback issue opened.
 - [x] No HN, no r/linux, no press yet.
 

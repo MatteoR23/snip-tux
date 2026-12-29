@@ -127,8 +127,8 @@
                 {
                     "type": "git",
                     "url": "https://github.com/MatteoR23/snip-tux.git",
-                    "tag": "v0.4.2",
-                    "commit": "fa44c7476edb855e84f13efc887f5817761cd6e8"
+                    "tag": "v0.4.3",
+                    "commit": "556af13f677c7bd9bfccdf0863ef5ddc671b93a7"
                 }
             ]
         }
