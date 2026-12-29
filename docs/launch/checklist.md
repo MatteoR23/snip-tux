@@ -19,6 +19,7 @@
 - [ ] Italian communities informed.
 - [x] `v0.4.0` release published with `.deb`, tarball and checksums.
 - [x] `v0.4.1` release published with the aligned App ID.
+- [ ] `v0.4.2` release published with the single-window fix.
 - [x] Pinned feedback issue opened.
 - [x] No HN, no r/linux, no press yet.
 
@@ -38,7 +39,7 @@
 ## Hard launch
 
 - [ ] Flathub package installable.
-- [ ] `0.4.1` or `0.4.2` published with soft-launch fixes.
+- [ ] `0.4.2` published with soft-launch fixes.
 - [ ] Demo video published.
 - [ ] Press kit page live.
 - [ ] Show HN posted on a weekday morning, US Eastern time.

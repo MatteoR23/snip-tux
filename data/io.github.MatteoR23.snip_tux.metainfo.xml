@@ -62,6 +62,16 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.4.2" date="2026-12-29" type="development">
+      <description>
+        <p>Single window and single capture session: a second activation
+        discards the current capture and starts a new one in the same window,
+        instead of opening another window.</p>
+        <p>Each capture is copied to the clipboard once; the previous image is
+        not copied again. The resident supervisor forwards activations while
+        the editor is open.</p>
+      </description>
+    </release>
     <release version="0.4.1" date="2026-12-11" type="development">
       <description>
         <p>Aligns the application ID with the GitHub repository. The desktop

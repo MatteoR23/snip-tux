@@ -6,7 +6,7 @@ the Debian package and the tarball are available now, Flathub is in progress.
 ## Debian 13
 
 ```bash
-sudo apt install ./snip-tux_0.4.1-1_amd64.deb
+sudo apt install ./snip-tux_0.4.2-1_amd64.deb
 snip-tux --doctor
 ```
 
@@ -16,8 +16,8 @@ different distribution, use the tarball or build from source.
 ## Tarball
 
 ```bash
-tar xf snip-tux-0.4.1-linux-x86_64.tar.gz
-cd snip-tux-0.4.1-linux-x86_64
+tar xf snip-tux-0.4.2-linux-x86_64.tar.gz
+cd snip-tux-0.4.2-linux-x86_64
 sudo ./install.sh
 ```
 
