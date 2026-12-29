@@ -88,8 +88,8 @@ impl Document {
         self.crop = None;
     }
 
-    /// The base image with the crop applied, annotations excluded. The preview
-    /// draws annotations itself, so it only needs the pixels.
+    /// The pixel source for OCR and the preview: base with crop applied,
+    /// annotations excluded. A highlight must not hide text from recognition.
     pub fn cropped_base(&self) -> RgbaImage {
         match self.crop {
             Some(crop) => imageops::crop_imm(
@@ -224,5 +224,27 @@ mod tests {
 
         document.clear_crop();
         assert_eq!(document.render().dimensions(), (10, 8));
+    }
+
+    #[test]
+    fn the_ocr_source_follows_the_crop_and_ignores_annotations() {
+        let mut document = document(20, 20);
+        document.annotations_mut().begin(
+            StrokeKind::Highlighter,
+            Color::rgb(255, 212, 0),
+            8,
+            StrokePattern::Solid,
+            (0.0, 10.0),
+        );
+        document.annotations_mut().extend((20.0, 10.0));
+        assert!(document.annotations_mut().finish());
+        document.set_crop(Rect::new(2, 2, 10, 10));
+
+        let clean = document.cropped_base();
+        assert_eq!(clean.dimensions(), (10, 10));
+        // The highlighter crossed y=10 in the base, which is y=8 after the crop:
+        // it tints the rendered export but never the OCR source.
+        assert_eq!(clean.get_pixel(5, 8).0, [255, 255, 255, 255]);
+        assert_ne!(document.render().get_pixel(5, 8).0, [255, 255, 255, 255]);
     }
 }

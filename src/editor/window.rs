@@ -20,7 +20,7 @@ use libadwaita::prelude::*;
 use super::Document;
 use super::ocr;
 use super::style::{self, StylePopover, StyleSaver};
-use super::view::{Preview, ViewZoom};
+use super::view::{CopyTarget, Preview, ViewZoom, copy_target};
 use crate::clipboard;
 use crate::config::{Config, EditorConfig, Tool};
 use crate::ui;
@@ -36,9 +36,32 @@ const TOOLS: &[(Tool, ui::icons::Icon, &str)] = &[
     (Tool::Crop, ui::icons::Icon::Crop, "Crop"),
 ];
 
+#[derive(Clone)]
+struct Toast(Rc<dyn Fn(String)>);
+
+impl Toast {
+    fn show(&self, text: String) {
+        (self.0)(text);
+    }
+}
+
+struct ActiveEditor {
+    preview: Preview,
+    toast: Toast,
+}
+
+/// The single editor window, reused when a new capture replaces the current
+/// document. The window-level key controller dispatches shortcuts to the
+/// active preview without accumulating controllers across captures.
+#[derive(Clone)]
+pub struct EditorWindow {
+    window: adw::ApplicationWindow,
+    active: Rc<RefCell<Option<ActiveEditor>>>,
+}
+
 /// Build the single editor window. It is created once and reused when a new
 /// capture replaces the current document.
-pub fn create(application: &adw::Application) -> adw::ApplicationWindow {
+pub fn create(application: &adw::Application) -> EditorWindow {
     let window = adw::ApplicationWindow::builder()
         .application(application)
         .title("Snip Tux")
@@ -47,17 +70,102 @@ pub fn create(application: &adw::Application) -> adw::ApplicationWindow {
         .build();
 
     ui::apply_window_icon(&window);
-    window
+
+    let active: Rc<RefCell<Option<ActiveEditor>>> = Rc::new(RefCell::new(None));
+    let keys = gtk4::EventControllerKey::new();
+    keys.connect_key_pressed({
+        let active = Rc::clone(&active);
+        let window = window.downgrade();
+        move |_, key, _, modifier| {
+            let ctrl = modifier.contains(gdk4::ModifierType::CONTROL_MASK);
+            let escape = key == gdk4::Key::Escape;
+            let select_all = ctrl && (key == gdk4::Key::a || key == gdk4::Key::A);
+            let copy = ctrl && (key == gdk4::Key::c || key == gdk4::Key::C);
+            if !escape && !select_all && !copy {
+                return glib::Propagation::Proceed;
+            }
+
+            let Some(window) = window.upgrade() else {
+                return glib::Propagation::Proceed;
+            };
+            // Let an editable field (for example the hex colour entry) keep
+            // its native copy/paste and Escape handling.
+            let gtk_window: &gtk4::Window = window.upcast_ref();
+            if let Some(focus) = gtk4::prelude::RootExt::focus(gtk_window) {
+                if focus.is::<gtk4::Entry>() || focus.is::<gtk4::Text>() {
+                    return glib::Propagation::Proceed;
+                }
+            }
+
+            let Some((preview, toast)) = active
+                .borrow()
+                .as_ref()
+                .map(|editor| (editor.preview.clone(), editor.toast.clone()))
+            else {
+                return glib::Propagation::Proceed;
+            };
+
+            if escape {
+                if preview.is_text_mode() {
+                    preview.exit_text_mode();
+                    return glib::Propagation::Stop;
+                }
+                return glib::Propagation::Proceed;
+            }
+            if select_all {
+                if preview.is_text_mode() {
+                    preview.select_all_text();
+                    return glib::Propagation::Stop;
+                }
+                return glib::Propagation::Proceed;
+            }
+
+            match copy_target(preview.text_selection()) {
+                CopyTarget::Text(text) => {
+                    clipboard::copy_text(&text);
+                    toast.show("Text copied to the clipboard".to_owned());
+                }
+                CopyTarget::Image => match preview.copy_to_clipboard() {
+                    Ok(()) => toast.show("Copied to the clipboard".to_owned()),
+                    Err(error) => toast.show(format!("Copy failed: {error:#}")),
+                },
+            }
+            glib::Propagation::Stop
+        }
+    });
+    window.add_controller(keys);
+
+    EditorWindow { window, active }
+}
+
+impl EditorWindow {
+    pub fn gtk_window(&self) -> &adw::ApplicationWindow {
+        &self.window
+    }
+
+    pub fn close(&self) {
+        self.window.close();
+    }
+}
+
+/// Drop the current document and hide the window without saving or copying.
+pub fn discard(window: &EditorWindow) {
+    window.active.borrow_mut().take();
+    window.window.set_content(None::<&gtk4::Widget>);
+    window.window.set_visible(false);
 }
 
 /// Replace the window content with the editor for `document`.
 pub fn show(
-    window: &adw::ApplicationWindow,
+    window: &EditorWindow,
     document: Document,
     config: Config,
     style: Rc<RefCell<EditorConfig>>,
     saver: Rc<StyleSaver>,
 ) {
+    window.active.borrow_mut().take();
+    let editor = window;
+    let window = &editor.window;
     let preview = Preview::new(document, &style.borrow());
     let (initial_width, initial_height) = preview.output_size();
 
@@ -237,14 +345,15 @@ pub fn show(
         // The buttons that show a toast are children of this overlay. A strong
         // reference would make the whole body (and the preview) immortal.
         let toasts = toasts.downgrade();
-        move |text: String| {
+        let show: Rc<dyn Fn(String)> = Rc::new(move |text: String| {
             let Some(toasts) = toasts.upgrade() else {
                 return;
             };
             let toast = adw::Toast::new(&text);
             toast.set_timeout(2);
             toasts.add_toast(toast);
-        }
+        });
+        Toast(show)
     };
 
     {
@@ -285,9 +394,9 @@ pub fn show(
                 popover.popdown();
             }
             if preview.clear_crop() {
-                toast("Crop reset".to_owned());
+                toast.show("Crop reset".to_owned());
             } else {
-                toast("No crop to reset".to_owned());
+                toast.show("No crop to reset".to_owned());
             }
         });
     }
@@ -301,9 +410,9 @@ pub fn show(
                 popover.popdown();
             }
             if preview.clear_annotations() {
-                toast("Annotations cleared".to_owned());
+                toast.show("Annotations cleared".to_owned());
             } else {
-                toast("Nothing to clear".to_owned());
+                toast.show("Nothing to clear".to_owned());
             }
         });
     }
@@ -316,21 +425,25 @@ pub fn show(
         // would make the button (and the whole preview) immortal.
         let button = text_action.downgrade();
         text_action.connect_clicked(move |_| {
+            if preview.is_text_mode() {
+                preview.exit_text_mode();
+                return;
+            }
             if preview.has_text() {
-                preview.clear_text();
+                preview.enter_text_mode();
                 return;
             }
             if running.replace(true) {
                 return;
             }
 
-            // Annotations are part of what the user sees, so they are part of
-            // what OCR reads: a highlight must not change the pixels.
+            // OCR reads the capture with the crop applied but without
+            // annotations: a highlight or pen stroke must not hide the text.
             if let Some(button) = button.upgrade() {
                 button.set_sensitive(false);
             }
-            toast("Reading text…".to_owned());
-            let receiver = ocr::spawn(preview.rendered(), language.clone());
+            toast.show("Reading text…".to_owned());
+            let receiver = ocr::spawn(preview.ocr_image(), language.clone());
             glib::timeout_add_local(Duration::from_millis(40), {
                 let preview = preview.clone();
                 let toast = toast.clone();
@@ -342,7 +455,7 @@ pub fn show(
                         if let Some(button) = button.upgrade() {
                             button.set_sensitive(true);
                         }
-                        toast("No text found".to_owned());
+                        toast.show("No text found".to_owned());
                         glib::ControlFlow::Break
                     }
                     Ok(Ok(recognized)) => {
@@ -352,7 +465,7 @@ pub fn show(
                         }
                         let words = recognized.words.len();
                         preview.set_text(recognized);
-                        toast(format!("{words} words · drag to select"));
+                        toast.show(format!("{words} words · drag to select"));
                         glib::ControlFlow::Break
                     }
                     Ok(Err(error)) => {
@@ -360,7 +473,7 @@ pub fn show(
                         if let Some(button) = button.upgrade() {
                             button.set_sensitive(true);
                         }
-                        toast(format!("OCR failed: {error:#}"));
+                        toast.show(format!("OCR failed: {error:#}"));
                         glib::ControlFlow::Break
                     }
                     Err(std::sync::mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
@@ -369,7 +482,7 @@ pub fn show(
                         if let Some(button) = button.upgrade() {
                             button.set_sensitive(true);
                         }
-                        toast("OCR stopped unexpectedly".to_owned());
+                        toast.show("OCR stopped unexpectedly".to_owned());
                         glib::ControlFlow::Break
                     }
                 }
@@ -387,9 +500,9 @@ pub fn show(
             match text {
                 Some(text) => {
                     clipboard::copy_text(&text);
-                    toast("Text copied to the clipboard".to_owned());
+                    toast.show("Text copied to the clipboard".to_owned());
                 }
-                None => toast("No text found".to_owned()),
+                None => toast.show("No text found".to_owned()),
             }
         });
     }
@@ -413,47 +526,11 @@ pub fn show(
         });
     }
     {
-        // Text mode owns Escape, Ctrl+A and Ctrl+C, like any text view. The
-        // preview is inside the window, so the controller lives here and
-        // reaches it through the public API.
-        let preview = preview.clone();
-        let toast = toast.clone();
-        let keys = gtk4::EventControllerKey::new();
-        keys.connect_key_pressed(move |_, key, _, modifier| {
-            if !preview.has_text() {
-                return glib::Propagation::Proceed;
-            }
-            let ctrl = modifier.contains(gdk4::ModifierType::CONTROL_MASK);
-
-            if key == gdk4::Key::Escape {
-                preview.clear_text();
-                return glib::Propagation::Stop;
-            }
-            if ctrl && (key == gdk4::Key::a || key == gdk4::Key::A) {
-                preview.select_all_text();
-                return glib::Propagation::Stop;
-            }
-            if ctrl && (key == gdk4::Key::c || key == gdk4::Key::C) {
-                let text = preview
-                    .text_selection()
-                    .or_else(|| Some(preview.text_all()))
-                    .filter(|text| !text.is_empty());
-                if let Some(text) = text {
-                    clipboard::copy_text(&text);
-                    toast("Text copied to the clipboard".to_owned());
-                }
-                return glib::Propagation::Stop;
-            }
-            glib::Propagation::Proceed
-        });
-        toolbar_view.add_controller(keys);
-    }
-    {
         let preview = preview.clone();
         let toast = toast.clone();
         copy.connect_clicked(move |_| match preview.copy_to_clipboard() {
-            Ok(()) => toast("Copied to the clipboard".to_owned()),
-            Err(error) => toast(format!("Copy failed: {error:#}")),
+            Ok(()) => toast.show("Copied to the clipboard".to_owned()),
+            Err(error) => toast.show(format!("Copy failed: {error:#}")),
         });
     }
     {
@@ -461,8 +538,8 @@ pub fn show(
         let config = config.clone();
         let toast = toast.clone();
         save.connect_clicked(move |_| match preview.save(&config) {
-            Ok(path) => toast(format!("Saved {}", path.display())),
-            Err(error) => toast(format!("Save failed: {error:#}")),
+            Ok(path) => toast.show(format!("Saved {}", path.display())),
+            Err(error) => toast.show(format!("Save failed: {error:#}")),
         });
     }
     {
@@ -493,13 +570,11 @@ pub fn show(
     undo.set_sensitive(preview.can_undo());
     redo.set_sensitive(preview.can_redo());
 
+    *editor.active.borrow_mut() = Some(ActiveEditor {
+        preview: preview.clone(),
+        toast,
+    });
     window.present();
-}
-
-/// Drop the current document and hide the window without saving or copying.
-pub fn discard(window: &adw::ApplicationWindow) {
-    window.set_content(None::<&gtk4::Widget>);
-    window.set_visible(false);
 }
 
 fn menu_item(label: &str) -> gtk4::Button {

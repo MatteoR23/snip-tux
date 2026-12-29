@@ -76,7 +76,16 @@ state is `Idle -> Capturing -> Editing`:
   starts one fresh capture after the old one unwinds;
 - the editor window is created once and its content is replaced for each new
   document;
-- clipboard delivery happens only when a capture completes, once per capture.
+- clipboard delivery happens only when a capture completes, once per capture;
+- the editor window owns one key controller for the active preview; discarding
+  the document clears that reference, so reuse never accumulates handlers;
+- OCR reads the cropped base image without annotations. The recognised words
+  stay cached when a drawing tool is selected or text mode is left, and only a
+  crop change invalidates them; **Text** re-enters selection without running
+  tesseract again;
+- `Ctrl+C` in the editor copies the selected OCR text when the selection is
+  non-empty, otherwise the flattened image with annotations and crop applied
+  (the same path as the Copy button). Editable fields keep native `Ctrl+C`.
 
 ## Overlay placement on X11
 
