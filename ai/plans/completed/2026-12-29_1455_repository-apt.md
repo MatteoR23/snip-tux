@@ -2,12 +2,12 @@
 
 ## Stato avanzamento
 
-- Stato: in corso
-- Avanzamento: 4/6 passi (67%)
-- Ultimo aggiornamento: 2026-12-29 1502
-- In corso: A4 — Verifica end-to-end Debian 13
-- Bloccato da: merge della PR e cambio della sorgente Pages a GitHub Actions
-- Prossima azione: Aprire la PR per la revisione dell'autore
+- Stato: completato
+- Avanzamento: 6/6 passi (100%)
+- Ultimo aggiornamento: 2026-12-29 1506
+- In corso: —
+- Bloccato da: —
+- Prossima azione: —
 
 | Passo | Stato |
 |---|---|
@@ -15,8 +15,8 @@
 | A1 — Repository APT e pubblicazione | fatto |
 | A2 — Integrazione nel workflow di release | fatto |
 | A3 — Documentazione e landing | fatto |
-| A4 — Verifica end-to-end Debian 13 | in corso |
-| A5 — Chiusura della fase | da fare |
+| A4 — Verifica end-to-end Debian 13 | fatto |
+| A5 — Chiusura della fase | fatto |
 
 - Data: 2026-12-29
 - Timebox: 1 sessione dopo la scelta
@@ -433,3 +433,28 @@ documentato.
   Pages a GitHub Actions e la prova `apt install`/`apt upgrade` da URL
   pubblico su Debian 13.
 - **A5 — da fare.**
+
+## 12. Esito finale (2026-12-29 1506)
+
+- **Merge e deploy:** PR #6 mergiata in `0b4d4a7`; sorgente GitHub Pages
+  cambiata da legacy `main:/docs` a GitHub Actions. Il primo deploy è stato
+  sovrascritto dal vecchio `pages-build-deployment` rimasto in coda; rilanciato
+  il workflow Pages (run `52537049219`, build e deploy verdi), il sito pubblico
+  serve landing e `/apt/`.
+- **Verifica pubblica:** tutti gli URL restituiscono 200
+  (`https://matteor23.github.io/snip-tux/` e `/apt/` con keyring, `InRelease`,
+  `Release`, indici `amd64`/`arm64` e pacchetto); `gpgv` conferma
+  `Good signature` dalla chiave con impronta
+  `DF7D A55F 2F04 0560 C70A  7C77 DEAB CE5A F64F 2B04`.
+- **Indici:** `Packages` amd64 e arm64 contengono `0.4.1-1` e `0.4.2-1`,
+  suite `trixie`, component `main`.
+- **Prova Debian 13 reale:** in container `debian:trixie` pulito,
+  `apt-cache policy` vede candidate `0.4.2-1` dal repository; installato
+  `snip-tux=0.4.1-1`, eseguito `apt-get upgrade` a `0.4.2-1`,
+  `snip-tux --doctor` riporta versione `0.4.2` e configurazione valida.
+- **Firma e sicurezza:** test headless con indice manomesso rifiutato,
+  `shellcheck` pulito, `apt-repo` CI verde; nessun `.deb`, segreto o chiave
+  privata nel repository. Backup della chiave privata conservato fuori dal
+  repository con permessi 600.
+- **Chiusura:** piano portato a `completato` e spostato in
+  `ai/plans/completed/` con `git mv` nello stesso commit.
