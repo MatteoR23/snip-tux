@@ -48,15 +48,15 @@ tarball, Flatpak or build from source.
 A direct download is still available on GitHub Releases:
 
 ```bash
-sudo apt install ./snip-tux_0.4.2-1_amd64.deb
+sudo apt install ./snip-tux_0.4.3-1_amd64.deb
 snip-tux --doctor
 ```
 
 ## Tarball
 
 ```bash
-tar xf snip-tux-0.4.2-linux-x86_64.tar.gz
-cd snip-tux-0.4.2-linux-x86_64
+tar xf snip-tux-0.4.3-linux-x86_64.tar.gz
+cd snip-tux-0.4.3-linux-x86_64
 sudo ./install.sh
 ```
 

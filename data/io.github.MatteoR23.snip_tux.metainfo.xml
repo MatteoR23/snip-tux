@@ -62,6 +62,17 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.4.3" date="2026-12-29" type="development">
+      <description>
+        <p>OCR reads the capture without annotations, so highlighting no longer
+        hides text from recognition. Recognised words stay cached when switching
+        tools, and Text re-enters selection without running OCR again.</p>
+        <p>Ctrl+C copies the selected text when there is a selection, otherwise
+        the flattened image with annotations and crop applied.</p>
+        <p>A signed APT repository for Debian 13 is now published from the
+        release assets.</p>
+      </description>
+    </release>
     <release version="0.4.2" date="2026-12-29" type="development">
       <description>
         <p>Single window and single capture session: a second activation

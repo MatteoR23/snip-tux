@@ -5,7 +5,7 @@
 | Item | Value |
 |---|---|
 | Name | Snip Tux |
-| Version | 0.4.2 public beta |
+| Version | 0.4.3 public beta |
 | Platform | Linux, X11 and Wayland |
 | Toolchain | Rust, GTK4, libadwaita |
 | License | GPL-3.0-or-later |
@@ -74,8 +74,8 @@ A direct `.deb` remains available on GitHub Releases.
 Tarball:
 
 ```bash
-tar xf snip-tux-0.4.2-linux-x86_64.tar.gz
-cd snip-tux-0.4.2-linux-x86_64
+tar xf snip-tux-0.4.3-linux-x86_64.tar.gz
+cd snip-tux-0.4.3-linux-x86_64
 sudo ./install.sh
 ```
 

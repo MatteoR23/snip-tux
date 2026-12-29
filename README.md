@@ -75,8 +75,8 @@ A direct `.deb` download remains available on GitHub Releases.
 ### Tarball
 
 ```bash
-tar xf snip-tux-0.4.2-linux-x86_64.tar.gz
-cd snip-tux-0.4.2-linux-x86_64
+tar xf snip-tux-0.4.3-linux-x86_64.tar.gz
+cd snip-tux-0.4.3-linux-x86_64
 sudo ./install.sh              # or: PREFIX=$HOME/.local ./install.sh
 ```
 
