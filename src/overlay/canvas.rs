@@ -17,6 +17,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use gtk4::prelude::*;
 
+use super::CancelToken;
 use super::place::Placement;
 use super::state::{Confirmed, Selection, SelectionMode};
 use crate::capture::{Frame, compose_canvas};
@@ -45,7 +46,12 @@ pub fn select(
     frames: &[Frame],
     candidates: &[WindowInfo],
     placement: &dyn Placement,
+    cancel: &CancelToken,
 ) -> Result<Outcome> {
+    if cancel.is_cancelled() {
+        return Ok(Outcome::Cancelled);
+    }
+
     let outputs: Vec<_> = frames.iter().map(|frame| frame.output.clone()).collect();
     let bounds = virtual_bounds(&outputs).context("nothing to capture: no outputs")?;
 
@@ -301,6 +307,18 @@ pub fn select(
         let state = Rc::clone(&state);
         let finish = finish.clone();
         placement.set_cancel(Rc::new(move || {
+            state.borrow_mut().cancel();
+            finish(Outcome::Cancelled);
+        }));
+    }
+
+    // A second activation from the application cancels the overlay through the
+    // same outcome path, so the caller can discard the frozen frames and start
+    // a fresh capture.
+    {
+        let state = Rc::clone(&state);
+        let finish = finish.clone();
+        cancel.on_cancel(Rc::new(move || {
             state.borrow_mut().cancel();
             finish(Outcome::Cancelled);
         }));

@@ -4,6 +4,9 @@
 //! fullscreen window over the frozen capture. The selection state machine and
 //! rendering are shared; only the host window differs.
 
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
 use crate::display::{Output, Rect};
 
 pub mod canvas;
@@ -14,6 +17,51 @@ pub mod state;
 pub use canvas::Outcome;
 pub use state::{Phase, Selection, SelectionMode};
 
+/// The canvas callback invoked when a selection is cancelled from outside.
+type CancelCallback = Rc<RefCell<Option<Rc<dyn Fn()>>>>;
+
+/// Cancellation handle for one selection session.
+///
+/// A second activation can arrive while the overlay's nested main loop is
+/// running. The application calls [`CancelToken::cancel`] and the canvas
+/// finishes with [`Outcome::Cancelled`], dropping its frozen frames instead of
+/// stacking another overlay.
+#[derive(Clone, Default)]
+pub struct CancelToken {
+    requested: Rc<Cell<bool>>,
+    callback: CancelCallback,
+}
+
+impl CancelToken {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.requested.get()
+    }
+
+    /// Ask the active selection to stop. Calling it more than once is a no-op.
+    pub fn cancel(&self) {
+        if self.requested.replace(true) {
+            return;
+        }
+        let callback = self.callback.borrow().clone();
+        if let Some(callback) = callback {
+            callback();
+        }
+    }
+
+    /// Register the canvas callback. At most one selection runs at a time.
+    pub fn on_cancel(&self, callback: Rc<dyn Fn()>) {
+        if self.requested.get() {
+            callback();
+        } else {
+            *self.callback.borrow_mut() = Some(callback);
+        }
+    }
+}
+
 /// Show the selection canvas and block until the user decides.
 ///
 /// The state machine and the drawing live in [`canvas`]; this chooses the host:
@@ -23,6 +71,7 @@ pub fn select(
     initial: SelectionMode,
     frames: &[crate::capture::Frame],
     candidates: &[crate::windows::WindowInfo],
+    cancel: &CancelToken,
 ) -> anyhow::Result<Outcome> {
     #[cfg(feature = "wayland")]
     {
@@ -32,6 +81,7 @@ pub fn select(
                 frames,
                 candidates,
                 &place::layer_shell::LayerShellPlacement,
+                cancel,
             );
         }
         if crate::capture::is_wayland_session() {
@@ -40,6 +90,7 @@ pub fn select(
                 frames,
                 candidates,
                 &place::fullscreen::FullscreenPlacement,
+                cancel,
             );
         }
     }
@@ -51,6 +102,7 @@ pub fn select(
             frames,
             candidates,
             &place::x11::X11Placement::connect(),
+            cancel,
         )
     }
 
@@ -61,6 +113,7 @@ pub fn select(
             frames,
             candidates,
             &place::fullscreen::FullscreenPlacement,
+            cancel,
         )
     }
 }

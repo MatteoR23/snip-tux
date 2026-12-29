@@ -9,7 +9,6 @@
 //! initializing it is what brings the whole GTK/GL stack into memory. The tray
 //! icon is drawn with cairo only.
 
-use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
@@ -85,16 +84,14 @@ fn supervise(options: Options) -> Result<()> {
     };
 
     let main_loop = glib::MainLoop::new(None, false);
-    let busy = Rc::new(Cell::new(false));
+    // Every activation goes to the single UI instance: a new child either
+    // starts a capture (no UI running) or forwards its options and discards the
+    // current capture. Suppressing it while the editor is open would make the
+    // tray and the shortcut do nothing.
     let spawn: Rc<dyn Fn()> = {
         let options = options.clone();
-        let busy = Rc::clone(&busy);
         Rc::new(move || {
-            if busy.replace(true) {
-                return;
-            }
-            if let Err(error) = spawn_capture(&options, &busy) {
-                busy.set(false);
+            if let Err(error) = spawn_capture(&options) {
                 eprintln!("error: could not start the capture: {error:#}");
             }
         })
@@ -119,11 +116,13 @@ fn supervise(options: Options) -> Result<()> {
     Ok(())
 }
 
-/// Start one capture process and track it until it exits.
+/// Start one capture process and reap it when it exits.
 ///
 /// The child is the normal GTK UI. It inherits the environment (display,
-/// session bus, allocator tuning) and exits when its editor closes.
-fn spawn_capture(options: &Options, busy: &Rc<Cell<bool>>) -> Result<()> {
+/// session bus, allocator tuning) and exits when its editor closes. When an
+/// instance is already running, GApplication forwards the activation to it and
+/// the child exits immediately.
+fn spawn_capture(options: &Options) -> Result<()> {
     let executable = std::env::current_exe().context("locating the executable")?;
     let child = std::process::Command::new(executable)
         .args(child_args(options))
@@ -133,9 +132,7 @@ fn spawn_capture(options: &Options, busy: &Rc<Cell<bool>>) -> Result<()> {
     // The child watch reaps the process; dropping the handle does not wait.
     drop(child);
 
-    let busy = Rc::clone(busy);
     glib::child_watch_add_local(pid, move |_, status| {
-        busy.set(false);
         if status != 0 {
             eprintln!("warning: the capture process exited with status {status}");
         }

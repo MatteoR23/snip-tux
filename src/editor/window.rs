@@ -36,17 +36,9 @@ const TOOLS: &[(Tool, ui::icons::Icon, &str)] = &[
     (Tool::Crop, ui::icons::Icon::Crop, "Crop"),
 ];
 
-/// Build and show the editor for `document`.
-pub fn open(
-    application: &adw::Application,
-    document: Document,
-    config: Config,
-    style: Rc<RefCell<EditorConfig>>,
-    saver: Rc<StyleSaver>,
-) -> adw::ApplicationWindow {
-    let preview = Preview::new(document, &style.borrow());
-    let (initial_width, initial_height) = preview.output_size();
-
+/// Build the single editor window. It is created once and reused when a new
+/// capture replaces the current document.
+pub fn create(application: &adw::Application) -> adw::ApplicationWindow {
     let window = adw::ApplicationWindow::builder()
         .application(application)
         .title("Snip Tux")
@@ -55,6 +47,19 @@ pub fn open(
         .build();
 
     ui::apply_window_icon(&window);
+    window
+}
+
+/// Replace the window content with the editor for `document`.
+pub fn show(
+    window: &adw::ApplicationWindow,
+    document: Document,
+    config: Config,
+    style: Rc<RefCell<EditorConfig>>,
+    saver: Rc<StyleSaver>,
+) {
+    let preview = Preview::new(document, &style.borrow());
+    let (initial_width, initial_height) = preview.output_size();
 
     // The shared commit closure is built here, before the strip, so every
     // style popover reports changes through the same path.
@@ -441,7 +446,7 @@ pub fn open(
             }
             glib::Propagation::Proceed
         });
-        window.add_controller(keys);
+        toolbar_view.add_controller(keys);
     }
     {
         let preview = preview.clone();
@@ -488,17 +493,13 @@ pub fn open(
     undo.set_sensitive(preview.can_undo());
     redo.set_sensitive(preview.can_redo());
 
-    {
-        let saver = Rc::clone(&saver);
-        window.connect_close_request(move |_| {
-            saver.flush();
-            glib::Propagation::Proceed
-        });
-    }
-
     window.present();
+}
 
-    window
+/// Drop the current document and hide the window without saving or copying.
+pub fn discard(window: &adw::ApplicationWindow) {
+    window.set_content(None::<&gtk4::Widget>);
+    window.set_visible(false);
 }
 
 fn menu_item(label: &str) -> gtk4::Button {
