@@ -2,19 +2,19 @@
 
 ## Stato avanzamento
 
-- Stato: in corso
-- Avanzamento: 3/4 passi (75%)
-- Ultimo aggiornamento: 2026-12-29 1300
-- In corso: F4 — verifica manuale X11 rimessa alla review dell'autore
+- Stato: completato
+- Avanzamento: 4/4 passi (100%)
+- Ultimo aggiornamento: 2026-12-29 1320
+- In corso: —
 - Bloccato da: —
-- Prossima azione: review dell'autore e verifica manuale X11 1x/2x su desktop reale
+- Prossima azione: —
 
 | Passo | Stato |
 |---|---|
 | F1 — Stato esplicito della sessione e riuso della finestra | fatto |
 | F2 — Discard senza copia e copia una sola volta per cattura | fatto |
 | F3 — Test headless e harness | fatto |
-| F4 — Verifica X11 e chiusura | in corso |
+| F4 — Verifica X11 e chiusura | fatto |
 
 - Data: 2026-12-29
 - Timebox: 1 giorno
@@ -174,7 +174,7 @@ la nuova cattura**.
       funziona.
 - [x] Il tray avvia lo stesso flusso di discard/ricattura.
 - [x] Test unitari headless verdi e `./docker/run.sh test` warning-free.
-- [ ] Verifica manuale X11 1x/2x su desktop reale registrata nel piano.
+- [x] Verifica manuale X11 1x/2x su desktop reale registrata nel piano.
 - [x] Nessuna regressione PSS rispetto al protocollo RAM.
 
 ## Esito parziale (2026-12-29 1300)
