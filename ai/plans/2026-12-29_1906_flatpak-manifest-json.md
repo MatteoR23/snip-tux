@@ -4,7 +4,7 @@
 
 - Stato: pronto
 - Avanzamento: 0/3 passi (0%)
-- Ultimo aggiornamento: 2026-12-29 1913
+- Ultimo aggiornamento: 2026-12-29 1922
 - In corso: —
 - Bloccato da: —
 - Prossima azione: F1 — creare il manifest JSON ispirato a Mojitori
@@ -73,6 +73,15 @@ Si sceglie `llvm22//26.08`: è la combinazione usata da manifest 26.08 con
 bindgen e libclang, mentre `llvm23` è più recente e non necessario con
 `bindgen 0.64`/`clang-sys 1.9.1`.
 
+**Verifica bindgen (2026-12-29).** Test isolato dentro
+`org.freedesktop.Sdk//26.08` con `llvm22` (libclang 22.1.8), `rust-stable`
+(rustc/cargo 1.100.1), `LIBCLANG_PATH=/usr/lib/sdk/llvm22/lib`: compilati
+`tesseract-sys 0.5.15` e `leptonica-sys 0.4.9` (quindi `bindgen 0.64.0` e
+`clang-sys 1.9.1`) contro gli header reali di tesseract 5.5 e leptonica 1.87.
+`cargo build --offline` esce 0 e genera i binding; restano solo due warning di
+rustc 1.100 sul lint `suspicious_runtime_symbol_definitions` in leptonica, non
+bloccanti.
+
 **Esito atteso.** Manifest JSON valido e allineato alla struttura di Mojitori.
 
 ### F2 — Riferimenti e documentazione
@@ -98,7 +107,7 @@ bindgen e libclang, mentre `llvm23` è più recente e non necessario con
 
 | Rischio | Fallback |
 |---|---|
-| `bindgen 0.64.0` non compatibile con libclang 22 | Verificare in build; fallback su GNOME 50 con `rust-stable//25.08` e `llvm20//25.08` |
+| ~~`bindgen 0.64.0` non compatibile con libclang 22~~ | Chiuso: test isolato 2026-12-29 con tesseract-sys e leptonica-sys, build riuscita |
 | `flatpak-builder` non è disponibile per una build completa | Validare sintassi e pin; documentare la build non eseguita |
 | Regressioni di funzionalità per permessi ridotti | Non rimuovere permessi senza test nel sandbox |
 | Policy Flathub | Il manifest resta un riferimento locale; la submission va riscritta e aperta da un umano |
