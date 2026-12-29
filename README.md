@@ -55,10 +55,22 @@ tray do not pull in a browser engine or a second GUI toolkit.
 
 ### Debian 13
 
+Add the signed APT repository (Debian 13, `trixie`):
+
 ```bash
-sudo apt install ./snip-tux_0.4.2-1_amd64.deb
+sudo install -d -m 0755 /etc/apt/keyrings
+curl -fsSL https://matteor23.github.io/snip-tux/apt/snip-tux-archive-keyring.gpg \
+  | sudo tee /etc/apt/keyrings/snip-tux.gpg >/dev/null
+echo "deb [signed-by=/etc/apt/keyrings/snip-tux.gpg] https://matteor23.github.io/snip-tux/apt trixie main" \
+  | sudo tee /etc/apt/sources.list.d/snip-tux.list
+sudo apt update && sudo apt install snip-tux
 snip-tux --doctor
 ```
+
+Verify the key fingerprint
+`DF7D A55F 2F04 0560 C70A  7C77 DEAB CE5A F64F 2B04` with
+`gpg --show-keys --with-fingerprint /etc/apt/keyrings/snip-tux.gpg`.
+A direct `.deb` download remains available on GitHub Releases.
 
 ### Tarball
 
@@ -170,6 +182,7 @@ stable enough for shortcuts. `--doctor` prints environment diagnostics.
 - [docs/architecture.md](docs/architecture.md) — backend model and coordinate rules
 - [docs/platform-support.md](docs/platform-support.md) — support matrix and limitations
 - [docs/install.md](docs/install.md) — installation per channel
+- [docs/apt-repository.md](docs/apt-repository.md) — APT repository layout, signing and maintenance
 - [docs/faq.md](docs/faq.md) — longer answers
 - [docs/comparison.md](docs/comparison.md) — how Snip Tux differs
 - [docs/launch/press-kit.md](docs/launch/press-kit.md) — press material

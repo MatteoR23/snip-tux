@@ -59,9 +59,17 @@ icon are original; the project does not ship vendor assets.
 Debian 13:
 
 ```bash
-sudo apt install ./snip-tux_0.4.2-1_amd64.deb
+sudo install -d -m 0755 /etc/apt/keyrings
+curl -fsSL https://matteor23.github.io/snip-tux/apt/snip-tux-archive-keyring.gpg \
+  | sudo tee /etc/apt/keyrings/snip-tux.gpg >/dev/null
+echo "deb [signed-by=/etc/apt/keyrings/snip-tux.gpg] https://matteor23.github.io/snip-tux/apt trixie main" \
+  | sudo tee /etc/apt/sources.list.d/snip-tux.list
+sudo apt update && sudo apt install snip-tux
 snip-tux --doctor
 ```
+
+Key fingerprint: `DF7D A55F 2F04 0560 C70A  7C77 DEAB CE5A F64F 2B04`.
+A direct `.deb` remains available on GitHub Releases.
 
 Tarball:
 

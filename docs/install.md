@@ -5,13 +5,52 @@ the Debian package and the tarball are available now, Flathub is in progress.
 
 ## Debian 13
 
+### APT repository
+
+The signed APT repository is the recommended channel for Debian 13:
+
+```bash
+sudo install -d -m 0755 /etc/apt/keyrings
+curl -fsSL https://matteor23.github.io/snip-tux/apt/snip-tux-archive-keyring.gpg \
+  | sudo tee /etc/apt/keyrings/snip-tux.gpg >/dev/null
+echo "deb [signed-by=/etc/apt/keyrings/snip-tux.gpg] https://matteor23.github.io/snip-tux/apt trixie main" \
+  | sudo tee /etc/apt/sources.list.d/snip-tux.list
+sudo apt update
+sudo apt install snip-tux
+snip-tux --doctor
+```
+
+Check the key fingerprint before trusting the repository:
+
+```bash
+gpg --show-keys --with-fingerprint /etc/apt/keyrings/snip-tux.gpg
+```
+
+The expected fingerprint is:
+
+```text
+DF7D A55F 2F04 0560 C70A  7C77 DEAB CE5A F64F 2B04
+```
+
+Updates arrive through normal APT upgrades:
+
+```bash
+sudo apt update && sudo apt upgrade
+```
+
+The repository covers Debian 13 (`trixie`, component `main`) for `amd64` and
+`arm64`. It keeps the latest two stable releases. The package targets Debian 13
+and the GTK 4.18 / libadwaita 1.7 floor; on a different distribution use the
+tarball, Flatpak or build from source.
+
+### Direct .deb
+
+A direct download is still available on GitHub Releases:
+
 ```bash
 sudo apt install ./snip-tux_0.4.2-1_amd64.deb
 snip-tux --doctor
 ```
-
-The package targets Debian 13 and the GTK 4.18 / libadwaita 1.7 floor. On a
-different distribution, use the tarball or build from source.
 
 ## Tarball
 
@@ -82,10 +121,13 @@ is not visible without an AppIndicator extension, so there is no keeper there.
 
 ## Uninstall
 
-Debian package:
+Debian package, including the APT repository sources:
 
 ```bash
 sudo apt remove snip-tux
+sudo rm -f /etc/apt/sources.list.d/snip-tux.list \
+  /etc/apt/keyrings/snip-tux.gpg
+sudo apt update
 ```
 
 Tarball install: remove the files listed by `install.sh`, or use the prefix you

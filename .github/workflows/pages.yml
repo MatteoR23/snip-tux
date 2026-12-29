@@ -1,0 +1,153 @@
+name: Pages
+
+# The GitHub Pages site is the docs/ landing page plus /apt, a signed APT
+# repository built from the .deb assets of the latest stable releases.
+#
+# Deploying after the Release workflow keeps the signing key on main and lets
+# the existing github-pages environment branch policy work: workflow_run uses
+# the default branch context instead of the tag ref.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - "tools/apt-repo.sh"
+      - ".github/workflows/pages.yml"
+  workflow_run:
+    workflows: ["Release"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: build site
+    if: >-
+      github.event_name != 'workflow_run' ||
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: apt-release
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install APT repository tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            dpkg-dev apt-utils gnupg gzip
+
+      - name: Import archive signing key
+        env:
+          APT_GPG_PRIVATE_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${APT_GPG_PRIVATE_KEY:-}" ]]; then
+            echo "::error::APT_GPG_PRIVATE_KEY is not set in the apt-release environment"
+            exit 1
+          fi
+          install -d -m 0700 "${RUNNER_TEMP}/apt-gnupg"
+          echo "GNUPGHOME=${RUNNER_TEMP}/apt-gnupg" >> "${GITHUB_ENV}"
+          export GNUPGHOME="${RUNNER_TEMP}/apt-gnupg"
+          printf '%s\n' "${APT_GPG_PRIVATE_KEY}" | gpg --batch --no-tty --import
+
+          key_count="$(gpg --batch --with-colons --list-secret-keys |
+            awk -F: '$1 == "sec" { count++ } END { print count + 0 }')"
+          if [[ "${key_count}" != "1" ]]; then
+            echo "::error::expected exactly one secret key, found ${key_count}"
+            exit 1
+          fi
+          key_id="$(gpg --batch --with-colons --list-secret-keys |
+            awk -F: '$1 == "fpr" { print $10; exit }')"
+          if [[ -z "${key_id}" ]]; then
+            echo "::error::could not read the archive key fingerprint"
+            exit 1
+          fi
+          echo "Archive key: ${key_id}"
+          echo "APT_GPG_KEY_ID=${key_id}" >> "${GITHUB_ENV}"
+
+      - name: Collect latest release packages
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          deb_dir="${RUNNER_TEMP}/release-debs"
+          rm -rf "${deb_dir}"
+          mkdir -p "${deb_dir}"
+
+          included=0
+          while IFS= read -r tag; do
+            [[ -n "${tag}" ]] || continue
+            mapfile -t packages < <(
+              gh release view "${tag}" --repo "${GITHUB_REPOSITORY}" \
+                --json assets \
+                --jq '.assets[].name | select(endswith(".deb"))'
+            )
+            if (( ${#packages[@]} == 0 )); then
+              continue
+            fi
+            gh release download "${tag}" --repo "${GITHUB_REPOSITORY}" \
+              --pattern '*.deb' --dir "${deb_dir}"
+            echo "included ${tag}: ${#packages[@]} package(s)"
+            included=$((included + 1))
+            (( included < 2 )) || break
+          done < <(
+            gh release list --repo "${GITHUB_REPOSITORY}" --limit 30 \
+              --json tagName,isDraft,isPrerelease,publishedAt \
+              --jq 'map(select(.isDraft == false and .isPrerelease == false))
+                | sort_by(.publishedAt) | reverse | .[].tagName'
+          )
+          if (( included == 0 )); then
+            echo "::error::no stable release with .deb assets found"
+            exit 1
+          fi
+          ls -lh "${deb_dir}"
+
+      - name: Build Pages site
+        env:
+          APT_GPG_PASSPHRASE: ${{ secrets.APT_GPG_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          rm -rf site
+          mkdir -p site
+          cp -a docs/. site/
+          tools/apt-repo.sh \
+            --debs "${RUNNER_TEMP}/release-debs" \
+            --output site/apt \
+            --key-id "${APT_GPG_KEY_ID}" \
+            --suite trixie \
+            --component main \
+            --origin "Snip Tux" \
+            --label "Snip Tux" \
+            --description "Snip Tux APT repository for Debian 13"
+          find site/apt -type f | sort
+
+      - uses: actions/configure-pages@v6
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  deploy:
+    name: deploy
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
