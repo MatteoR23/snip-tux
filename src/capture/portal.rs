@@ -143,9 +143,14 @@ pub fn frame_from_png(png: &[u8], output: Output) -> Result<Frame> {
 /// The payload is `(u response, a{sv} results)`: zero means success, one means
 /// the user cancelled, anything else is a portal failure.
 pub fn parse_response(params: &glib::Variant) -> Result<String> {
-    let (code, results) = params
-        .get::<(u32, glib::Variant)>()
-        .context("the screenshot response is not (u, a{sv})")?;
+    if params.type_().as_str() != "(ua{sv})" {
+        bail!("the screenshot response is not (u, a{{sv}})");
+    }
+
+    let code = params
+        .child_value(0)
+        .get::<u32>()
+        .context("the screenshot response has no code")?;
 
     match code {
         0 => {}
@@ -153,7 +158,7 @@ pub fn parse_response(params: &glib::Variant) -> Result<String> {
         other => bail!("the screenshot portal failed with response code {other}"),
     }
 
-    let results = glib::VariantDict::new(Some(&results));
+    let results = glib::VariantDict::new(Some(&params.child_value(1)));
     results
         .lookup_value("uri", Some(glib::VariantTy::STRING))
         .and_then(|uri| uri.get::<String>())
@@ -250,7 +255,7 @@ impl PortalSource {
             main_loop.clone(),
         )];
 
-        let options = screenshot_options(&token);
+        let parameters = screenshot_parameters(&token);
         let reply_type = glib::VariantTy::new("(o)").context("(o) is a valid D-Bus signature")?;
         let reply = self
             .connection
@@ -259,7 +264,7 @@ impl PortalSource {
                 PORTAL_PATH,
                 SCREENSHOT_INTERFACE,
                 "Screenshot",
-                Some(&options),
+                Some(&parameters),
                 Some(reply_type),
                 gio::DBusCallFlags::NONE,
                 timeout_ms(self.timeout),
@@ -348,8 +353,13 @@ fn subscribe_response(
     )
 }
 
-/// The options of the `Screenshot` call, as `(a{sv})`.
-fn screenshot_options(token: &str) -> glib::Variant {
+/// The parameters of the `Screenshot` call, as `(sa{sv})`.
+///
+/// The first element is the parent window identifier: the empty string means
+/// this is a top-level capture with no parent window. The second is the
+/// options dictionary. The portal rejects any other signature, including a
+/// wrapped variant `(v)`.
+fn screenshot_parameters(token: &str) -> glib::Variant {
     let options = glib::VariantDict::new(None);
     options.insert_value("handle_token", &token.to_variant());
     options.insert_value("interactive", &false.to_variant());
@@ -357,7 +367,7 @@ fn screenshot_options(token: &str) -> glib::Variant {
     // of leaving it behind after the call returns.
     options.insert_value("modal", &true.to_variant());
 
-    (options.end(),).to_variant()
+    glib::Variant::tuple_from_iter(["".to_variant(), options.end()])
 }
 
 /// The request path the portal derives from the caller and its token.
@@ -437,7 +447,7 @@ mod tests {
             results.insert_value("uri", &uri.to_variant());
         }
 
-        (code, results.end()).to_variant()
+        glib::Variant::tuple_from_iter([code.to_variant(), results.end()])
     }
 
     #[test]
@@ -513,7 +523,10 @@ mod tests {
 
     #[test]
     fn a_response_carries_the_uri() {
-        let uri = parse_response(&response(0, Some("file:///tmp/shot.png"))).expect("uri");
+        let payload = response(0, Some("file:///tmp/shot.png"));
+        assert_eq!(payload.type_().as_str(), "(ua{sv})");
+
+        let uri = parse_response(&payload).expect("uri");
 
         assert_eq!(uri, "file:///tmp/shot.png");
     }
@@ -555,6 +568,40 @@ mod tests {
         let error = frame_from_png(&png(4, 4), output).expect_err("must fail");
 
         assert!(format!("{error}").contains("implies a height"), "{error}");
+    }
+
+    #[test]
+    fn screenshot_parameters_match_the_portal_signature() {
+        let parameters = screenshot_parameters("snip_tux_1");
+
+        assert_eq!(parameters.type_().as_str(), "(sa{sv})");
+        let parent = parameters
+            .child_value(0)
+            .get::<String>()
+            .expect("parent window");
+        assert_eq!(parent, "");
+
+        let options_variant = parameters.child_value(1);
+        assert_eq!(options_variant.type_().as_str(), "a{sv}");
+        let options = glib::VariantDict::new(Some(&options_variant));
+        assert_eq!(
+            options
+                .lookup_value("handle_token", Some(glib::VariantTy::STRING))
+                .and_then(|value| value.get::<String>()),
+            Some("snip_tux_1".to_owned())
+        );
+        assert_eq!(
+            options
+                .lookup_value("interactive", Some(glib::VariantTy::BOOLEAN))
+                .and_then(|value| value.get::<bool>()),
+            Some(false)
+        );
+        assert_eq!(
+            options
+                .lookup_value("modal", Some(glib::VariantTy::BOOLEAN))
+                .and_then(|value| value.get::<bool>()),
+            Some(true)
+        );
     }
 
     #[test]
