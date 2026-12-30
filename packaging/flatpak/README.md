@@ -6,12 +6,14 @@ at the `v0.4.3` tag and commit of the repository. It was last built with
 
 ## GNOME interactive screenshot UI
 
+The Flatpak does not include or install the optional GNOME Shell extension.
 On GNOME Wayland Snip Tux calls `org.freedesktop.portal.Screenshot` with
 `interactive: true`: GNOME's native screenshot UI opens inside the portal,
 outside the sandbox, and returns the cropped PNG. No extra `--talk-name` or
 filesystem permission is needed beyond the existing `xdg-pictures` grant;
 Snip Tux removes the duplicate file GNOME saves in `~/Pictures/Screenshots`
-after reading it.
+after reading it. An extension installed separately on the host is not used by
+the Flatpak in this phase, so the sandbox always keeps the portal fallback.
 
 ## What the manifest does
 

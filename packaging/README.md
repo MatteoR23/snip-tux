@@ -35,6 +35,13 @@ needs and uses the desktop portal for the capture.
 There is no GSettings schema, so no `glib-compile-schemas` step and no
 maintainer scripts are required.
 
+Native packages also install the optional GNOME Wayland capture extension under
+`/usr/share/gnome-shell/extensions/snip-tux@matteor23.github.io/` (metadata,
+`extension.js`, `protocol.js`, `geometry.js`). They never enable it or write
+dconf; the user runs `gnome-extensions enable` and logs out and back in on
+Wayland. The extension is absent from the Flatpak; the Flatpak uses the native
+GNOME screenshot UI fallback through the portal.
+
 ## Fedora
 
 The spec lives in `packaging/rpm/snip-tux.spec`. Its `Version` comes from the

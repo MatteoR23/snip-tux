@@ -18,7 +18,7 @@
     <ul>
       <li>Rectangle, window, fullscreen, and freeform capture</li>
       <li>X11 capture and Wayland through the desktop portal</li>
-      <li>Fullscreen overlay on GNOME and layer-shell on KDE</li>
+      <li>Optional GNOME extension overlay with native screenshot UI fallback, and layer-shell on KDE</li>
       <li>Multi-monitor layouts with mixed DPI and rotated outputs</li>
       <li>Capture delay and automatic clipboard copy</li>
       <li>Editor with crop, pen, highlighter, eraser, ruler, and undo/redo</li>
@@ -29,8 +29,11 @@
     <p>
       X11 is the reference path. Wayland is a public beta: GNOME and KDE are
       supported through the desktop portal, and the real-session matrix is
-      still being tested. Window mode and a selection across two monitors are
-      not available on Wayland. GNOME Shell extensions are never used.
+      still being tested. On GNOME an optional GNOME-only extension can provide
+      the compositor freeze, window mode and cross-monitor selection; when it is
+      not installed or enabled, Snip Tux uses GNOME's native interactive
+      screenshot UI. The Flatpak does not include the extension. Window mode
+      and cross-monitor selection remain unavailable on KDE/wlroots.
     </p>
   </description>
 

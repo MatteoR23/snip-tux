@@ -335,6 +335,11 @@ cmd_rpm() {
         "${ROOT}/README.md" \
         "${ROOT}/THIRD-PARTY-LICENSES.md" \
         "${top}/SOURCES/"
+    mkdir -p "${top}/SOURCES/gnome-shell"
+    install -m 0644 \
+        "${ROOT}/data/gnome-shell/snip-tux@matteor23.github.io/"*.js \
+        "${ROOT}/data/gnome-shell/snip-tux@matteor23.github.io/metadata.json" \
+        "${top}/SOURCES/gnome-shell/"
 
     log "rpmbuild"
     rpmbuild -bb \

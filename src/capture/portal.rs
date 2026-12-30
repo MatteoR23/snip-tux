@@ -74,23 +74,32 @@ pub struct MonitorInfo {
 /// pixels and stay within the image. A layout that does not match the image is
 /// rejected instead of being stretched over a single monitor.
 pub fn frames_from_png(png: &[u8], monitors: &[MonitorInfo]) -> Result<Vec<Frame>> {
+    let image = image::load_from_memory_with_format(png, image::ImageFormat::Png)
+        .context("decoding the screenshot PNG")?
+        .to_rgba8();
+    frames_from_image(image, monitors)
+}
+
+/// Split an already decoded RGBA desktop image into one frame per monitor.
+///
+/// Shared by the portal PNG path and the optional GNOME Shell extension raw
+/// frame. The geometry rules are identical: the image must map cleanly onto
+/// the logical monitor layout and every slice must stay inside the image.
+pub fn frames_from_image(image: RgbaImage, monitors: &[MonitorInfo]) -> Result<Vec<Frame>> {
     let visible: Vec<&MonitorInfo> = monitors
         .iter()
         .filter(|monitor| !monitor.logical.is_empty())
         .collect();
     if visible.is_empty() {
-        bail!("the screenshot portal reported no usable monitors");
+        bail!("the screenshot source reported no usable monitors");
     }
 
     let bounds = visible.iter().fold(visible[0].logical, |bounds, monitor| {
         bounds.union(&monitor.logical)
     });
-    let image = image::load_from_memory_with_format(png, image::ImageFormat::Png)
-        .context("decoding the screenshot PNG")?
-        .to_rgba8();
     let (width, height) = image.dimensions();
     if width == 0 || height == 0 {
-        bail!("the screenshot portal returned an empty image");
+        bail!("the screenshot source returned an empty image");
     }
 
     let logical_width = f64::from(bounds.width.max(1));
@@ -100,7 +109,7 @@ pub fn frames_from_png(png: &[u8], monitors: &[MonitorInfo]) -> Result<Vec<Frame
 
     if !(MIN_SCALE..=MAX_SCALE).contains(&scale_x) || !(MIN_SCALE..=MAX_SCALE).contains(&scale_y) {
         bail!(
-            "the screenshot portal returned an image {width}x{height} for a {}x{} logical \
+            "the screenshot source returned an image {width}x{height} for a {}x{} logical \
              desktop: a scale of {scale_x:.3}x / {scale_y:.3}x, outside \
              {MIN_SCALE}..={MAX_SCALE}",
             bounds.width,
@@ -111,7 +120,7 @@ pub fn frames_from_png(png: &[u8], monitors: &[MonitorInfo]) -> Result<Vec<Frame
     let expected_height = (logical_height * scale_x).round() as u32;
     if height.abs_diff(expected_height) > 1 {
         bail!(
-            "the screenshot portal returned {width}x{height} for a {}x{} logical desktop: \
+            "the screenshot source returned {width}x{height} for a {}x{} logical desktop: \
              {width}px implies a height of {expected_height}px at {scale_x:.3}x",
             bounds.width,
             bounds.height
@@ -144,7 +153,7 @@ pub fn frames_from_png(png: &[u8], monitors: &[MonitorInfo]) -> Result<Vec<Frame
             || py1 > i64::from(height)
         {
             bail!(
-                "the screenshot portal image {width}x{height} does not match the monitor \
+                "the screenshot image {width}x{height} does not match the monitor \
                  layout: {:?} maps to ({px0},{py0})..({px1},{py1})",
                 monitor.logical
             );
@@ -238,7 +247,7 @@ pub fn should_use_native_ui() -> bool {
         && desktop_is_gnome(&std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default())
 }
 
-fn desktop_is_gnome(desktop: &str) -> bool {
+pub(crate) fn desktop_is_gnome(desktop: &str) -> bool {
     desktop
         .split(':')
         .any(|part| part.to_ascii_lowercase().contains("gnome"))

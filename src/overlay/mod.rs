@@ -10,6 +10,7 @@ use std::rc::Rc;
 use crate::display::{Output, Rect};
 
 pub mod canvas;
+pub mod extension;
 pub mod mask;
 #[cfg(feature = "wayland")]
 pub mod multi;
@@ -138,6 +139,40 @@ pub fn select(
             &place::fullscreen::FullscreenPlacement,
             cancel,
         )
+    }
+}
+
+/// Show the overlay used above a GNOME Shell frozen stage.
+pub fn select_extension(
+    initial: SelectionMode,
+    frames: &[crate::capture::Frame],
+    candidates: &[crate::windows::WindowInfo],
+    cancel: &CancelToken,
+) -> anyhow::Result<Outcome> {
+    #[cfg(feature = "wayland")]
+    {
+        let monitors = wayland_monitors();
+        let views: Vec<multi::View<'_>> = frames
+            .iter()
+            .map(|frame| {
+                let monitor = monitors
+                    .iter()
+                    .find(|(rect, _)| *rect == frame.output.logical)
+                    .map(|(_, monitor)| monitor);
+                multi::View {
+                    frame,
+                    bounds: frame.output.logical,
+                    placement: &place::fullscreen::FullscreenPlacement,
+                    monitor,
+                }
+            })
+            .collect();
+        extension::select(initial, &views, candidates, cancel)
+    }
+    #[cfg(not(feature = "wayland"))]
+    {
+        let _ = (initial, frames, candidates, cancel);
+        anyhow::bail!("the GNOME extension overlay requires the wayland feature")
     }
 }
 

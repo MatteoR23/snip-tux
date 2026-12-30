@@ -1,0 +1,8 @@
+{
+  "uuid": "snip-tux@matteor23.github.io",
+  "name": "Snip Tux capture bridge",
+  "description": "Optional GNOME Wayland bridge for Snip Tux: freezes the compositor stage and lets Snip Tux draw its own selection overlay across monitors. Snip Tux falls back to the desktop portal when this extension is disabled or unavailable.",
+  "shell-version": ["48", "49", "50", "51"],
+  "url": "https://github.com/MatteoR23/snip-tux",
+  "version-name": "0.1.0"
+}

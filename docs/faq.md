@@ -2,11 +2,15 @@
 
 ## Is Wayland supported?
 
-Yes on GNOME and KDE through the desktop portal. On GNOME Snip Tux asks the
-portal for the native interactive screenshot UI (`interactive: true`), so GNOME
-handles area/screen/window selection over all monitors and returns the cropped
-PNG directly to the editor: no flash from the Screenshot portal and no separate
-Allow/Deny dialog (closing the GNOME UI cancels the capture). On KDE and
+Yes on GNOME and KDE through the desktop portal. On GNOME Wayland Snip Tux also
+supports an optional GNOME-only Shell extension
+(`snip-tux@matteor23.github.io`): when installed and enabled it freezes the
+compositor stage and Snip Tux uses its own overlay, mode bar, window list and
+cross-monitor selection, without the portal flash or permission dialog. Without
+the extension (or when it is disabled, incompatible or fails before freezing),
+Snip Tux asks the portal for the native interactive screenshot UI
+(`interactive: true`), so GNOME handles area/screen/window selection over all
+monitors and returns the cropped PNG directly to the editor. On KDE and
 compositors that expose `zwlr_layer_shell_v1`, Snip Tux uses its own per-output
 layer-shell overlay over the frozen capture; compositors without layer-shell
 fall back to fullscreen overlays.
@@ -19,30 +23,44 @@ Report what breaks.
 
 On KDE/wlroots Snip Tux has no portable window enumeration and the screenshot
 portal does not expose the target window, so window mode stays X11-only there.
-On GNOME the native GNOME screenshot UI decides whether an area, screen or
-window can be selected; Snip Tux's `--window`/`--rect`/`--fullscreen` flags do
-not preselect that mode.
+On GNOME with the optional extension, GNOME Shell supplies the window list and
+`--window` works like on X11; without the extension the native GNOME screenshot
+UI decides whether an area, screen or window can be selected, and Snip Tux's
+`--window`/`--rect`/`--fullscreen` flags do not preselect that mode.
 
 ## Why can I not select across two monitors on Wayland?
 
-On GNOME the native screenshot UI spans all monitors, so its area selection can
-cross monitors and Snip Tux imports the resulting cropped PNG. On KDE/wlroots
-Snip Tux's own Wayland surface cannot receive a drag that leaves it: each
-output gets its own overlay and frozen frame, so the selection stays on the
-output where it started. On X11 the virtual desktop is one canvas and a
-selection can span monitors.
+On GNOME with the optional extension, Snip Tux's overlay shares one selection
+state in desktop coordinates across all monitors, so a drag can cross their
+boundary. Without the extension the native GNOME screenshot UI spans all
+monitors and Snip Tux imports the resulting cropped PNG. On KDE/wlroots Snip
+Tux's own Wayland surface cannot receive a drag that leaves it: each output
+gets its own overlay and frozen frame, so the selection stays on the output
+where it started. On X11 the virtual desktop is one canvas and a selection can
+span monitors.
+
+## How do I install the optional GNOME extension?
+
+Native packages install its files under
+`/usr/share/gnome-shell/extensions/snip-tux@matteor23.github.io/` but never
+enable it. Run `gnome-extensions enable snip-tux@matteor23.github.io`, then log
+out and back in on Wayland so GNOME Shell loads it; run
+`gnome-extensions disable snip-tux@matteor23.github.io` to go back to the
+native UI fallback. The Flatpak does not include or install the extension.
+`snip-tux --doctor` reports whether it is ready, incompatible or absent.
 
 ## Why is there no tray icon on GNOME Wayland?
 
 GNOME does not show StatusNotifierItem icons without an AppIndicator extension.
-Snip Tux does not ship a Shell extension. Without a tray, there is no resident
-keeper on GNOME; the copy lives while the application is open.
+The optional Snip Tux capture extension does not provide a tray. Without one,
+there is no resident keeper on GNOME; the copy lives while the application is
+open.
 
 ## Does the clipboard survive after the app closes?
 
 On X11 and KDE Wayland, the optional supervisor can keep the selection alive
-when no clipboard manager is running. On GNOME Wayland there is no visible tray
-for the supervisor, so the copy lives only while the application is open. If a
+when no clipboard manager is running. On GNOME Wayland the capture extension
+does not add a tray, so the copy lives only while the application is open. If a
 clipboard manager is running, it owns the selection instead.
 
 ## Does OCR need extra packages?

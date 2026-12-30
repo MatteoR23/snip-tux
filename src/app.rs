@@ -613,17 +613,109 @@ fn capturable_windows() -> Vec<windows::WindowInfo> {
 /// Capture and compose, without touching GTK application state.
 fn capture(mode: CaptureMode, config: &Config, cancel: &CancelToken) -> Result<Option<Document>> {
     #[cfg(feature = "portal")]
-    if capture::portal::should_use_native_ui() {
-        if cancel.is_cancelled() {
-            return Ok(None);
+    if std::env::var_os("SNIP_TUX_TEST_FRAME").is_none() {
+        if capture::gnome_extension::should_try_extension() {
+            match capture::gnome_extension::status() {
+                capture::gnome_extension::ExtensionStatus::Ready(_) => {
+                    if cancel.is_cancelled() {
+                        return Ok(None);
+                    }
+                    match capture::gnome_extension::ExtensionCapture::start() {
+                        Ok(extension) => {
+                            return capture_with_extension(extension, mode, config, cancel);
+                        }
+                        Err(error) => {
+                            tracing::debug!(
+                                error = %error,
+                                "GNOME extension capture failed before freeze, using portal fallback"
+                            );
+                        }
+                    }
+                }
+                status => {
+                    tracing::debug!(?status, "GNOME extension not ready, using portal fallback");
+                }
+            }
         }
-        return match capture::portal::capture_interactive()? {
-            Some(image) => Ok(Some(Document::new(image))),
-            None => Ok(None),
-        };
+
+        if capture::portal::should_use_native_ui() {
+            if cancel.is_cancelled() {
+                return Ok(None);
+            }
+            return match capture::portal::capture_interactive()? {
+                Some(image) => Ok(Some(Document::new(image))),
+                None => Ok(None),
+            };
+        }
     }
 
-    let mut source = capture::connect()?;
+    let source = capture::connect()?;
+    capture_from_source(source, mode, config, cancel)
+}
+
+#[cfg(feature = "portal")]
+fn capture_with_extension(
+    mut extension: capture::gnome_extension::ExtensionCapture,
+    mode: CaptureMode,
+    config: &Config,
+    cancel: &CancelToken,
+) -> Result<Option<Document>> {
+    let frames = std::mem::take(&mut extension.frames);
+    let candidates = std::mem::take(&mut extension.windows);
+    let outputs: Vec<Output> = frames.iter().map(|frame| frame.output.clone()).collect();
+    let bounds = virtual_bounds(&outputs).context("the GNOME extension reported no outputs")?;
+    tracing::debug!(
+        outputs = outputs.len(),
+        ?bounds,
+        windows = candidates.len(),
+        "capturing with the GNOME extension"
+    );
+
+    let document = match mode {
+        CaptureMode::Fullscreen => {
+            let selection = match config.capture.fullscreen_scope {
+                FullscreenScope::All => bounds,
+                FullscreenScope::Active => outputs
+                    .iter()
+                    .find(|output| output.primary)
+                    .map(|output| output.logical)
+                    .unwrap_or(bounds),
+            };
+            let composition = compose_selection(&frames, &outputs, selection)
+                .context("the fullscreen selection does not overlap any output")?;
+            Document::from_composition(composition)
+        }
+        CaptureMode::Window | CaptureMode::Rectangle | CaptureMode::Freeform => {
+            let confirmed = match overlay::select_extension(
+                selection_mode(mode),
+                &frames,
+                &candidates,
+                cancel,
+            )? {
+                overlay::Outcome::Cancelled => return Ok(None),
+                overlay::Outcome::Selected(confirmed) => confirmed,
+            };
+
+            let mut composition = compose_selection(&frames, &outputs, confirmed.rect)
+                .context("the selection does not overlap any output")?;
+
+            if let Some(path) = &confirmed.path {
+                composition.apply_freeform_path(path, confirmed.rect);
+            }
+            Document::from_composition(composition)
+        }
+    };
+
+    extension.end();
+    Ok(Some(document))
+}
+
+fn capture_from_source(
+    mut source: Box<dyn capture::PixelSource>,
+    mode: CaptureMode,
+    config: &Config,
+    cancel: &CancelToken,
+) -> Result<Option<Document>> {
     let frames = match source.capture_all() {
         Ok(frames) => frames,
         Err(error) => {

@@ -124,12 +124,14 @@ undo/redo and fit/100% zoom, then go to the clipboard or to disk as PNG,
 JPEG or WebP.
 
 X11 and Wayland are supported. On Wayland the desktop is captured through
-the screenshot portal, the overlay is a fullscreen window on GNOME and a
-layer-shell surface on KDE, and no Shell extension is ever used. OCR reads
-text from the capture. A tray icon, held by a supervisor that does not
-initialize GTK, can keep the last capture in the clipboard when no clipboard
-manager is running; every capture runs as a separate process that exits when
-the editor closes.
+the screenshot portal, with a layer-shell surface on KDE. On GNOME an optional
+GNOME Shell extension provides the compositor freeze, Snip Tux's own overlay
+and cross-monitor selection; without it Snip Tux falls back to GNOME's native
+interactive screenshot UI. The extension is never enabled automatically and is
+not part of the Flatpak. OCR reads text from the capture. A tray icon, held by
+a supervisor that does not initialize GTK, can keep the last capture in the
+clipboard when no clipboard manager is running; every capture runs as a
+separate process that exits when the editor closes.
 """
 assets = [
     ["target/release/snip-tux", "usr/bin/", "755"],
@@ -137,6 +139,10 @@ assets = [
     ["data/io.github.MatteoR23.snip_tux.metainfo.xml", "usr/share/metainfo/", "644"],
     ["data/icons/hicolor/scalable/apps/io.github.MatteoR23.snip_tux.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
     ["data/snip-tux.1", "usr/share/man/man1/", "644"],
+    ["data/gnome-shell/snip-tux@matteor23.github.io/metadata.json", "usr/share/gnome-shell/extensions/snip-tux@matteor23.github.io/", "644"],
+    ["data/gnome-shell/snip-tux@matteor23.github.io/extension.js", "usr/share/gnome-shell/extensions/snip-tux@matteor23.github.io/", "644"],
+    ["data/gnome-shell/snip-tux@matteor23.github.io/protocol.js", "usr/share/gnome-shell/extensions/snip-tux@matteor23.github.io/", "644"],
+    ["data/gnome-shell/snip-tux@matteor23.github.io/geometry.js", "usr/share/gnome-shell/extensions/snip-tux@matteor23.github.io/", "644"],
     ["data/config.toml.example", "usr/share/doc/snip-tux/", "644"],
     ["README.md", "usr/share/doc/snip-tux/", "644"],
     ["THIRD-PARTY-LICENSES.md", "usr/share/doc/snip-tux/", "644"],

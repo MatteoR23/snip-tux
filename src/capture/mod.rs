@@ -15,6 +15,9 @@ use image::{GenericImageView, Rgba, RgbaImage, imageops};
 use crate::display::{Output, Rect, Transform, plan_export};
 
 #[cfg(feature = "portal")]
+pub mod gnome_extension;
+
+#[cfg(feature = "portal")]
 pub mod portal;
 
 #[cfg(feature = "x11")]
