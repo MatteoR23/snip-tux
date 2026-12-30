@@ -2,12 +2,14 @@
 
 ## Is Wayland supported?
 
-Yes on GNOME and KDE through the desktop portal. GNOME gets one fullscreen
-overlay per monitor over its slice of the frozen capture; KDE and compositors
-that expose `zwlr_layer_shell_v1` get a per-output layer-shell surface.
-Compositors without layer-shell fall back to fullscreen overlays. On GNOME the
-portal may briefly show its own screenshot flash/permission UI before Snip Tux
-maps the frozen overlay.
+Yes on GNOME and KDE through the desktop portal. On GNOME Snip Tux asks the
+portal for the native interactive screenshot UI (`interactive: true`), so GNOME
+handles area/screen/window selection over all monitors and returns the cropped
+PNG directly to the editor: no flash from the Screenshot portal and no separate
+Allow/Deny dialog (closing the GNOME UI cancels the capture). On KDE and
+compositors that expose `zwlr_layer_shell_v1`, Snip Tux uses its own per-output
+layer-shell overlay over the frozen capture; compositors without layer-shell
+fall back to fullscreen overlays.
 
 Wayland is a public beta in 0.4. The portal permission dialog, the GNOME Shell,
 2x, multiple monitors and rotation are being tested on real sessions by users.
@@ -15,16 +17,20 @@ Report what breaks.
 
 ## Why can I not select a window on Wayland?
 
-Wayland has no portable window enumeration, and the screenshot portal does not
-expose the target window. Window mode stays X11-only. On Wayland, select the
-window area with the rectangle tool.
+On KDE/wlroots Snip Tux has no portable window enumeration and the screenshot
+portal does not expose the target window, so window mode stays X11-only there.
+On GNOME the native GNOME screenshot UI decides whether an area, screen or
+window can be selected; Snip Tux's `--window`/`--rect`/`--fullscreen` flags do
+not preselect that mode.
 
 ## Why can I not select across two monitors on Wayland?
 
-A Wayland surface cannot receive a drag that leaves it. Each output gets its own
-overlay and its own frozen frame, so the selection stays on the output where it
-started. On X11 the virtual desktop is one canvas and a selection can span
-monitors.
+On GNOME the native screenshot UI spans all monitors, so its area selection can
+cross monitors and Snip Tux imports the resulting cropped PNG. On KDE/wlroots
+Snip Tux's own Wayland surface cannot receive a drag that leaves it: each
+output gets its own overlay and frozen frame, so the selection stays on the
+output where it started. On X11 the virtual desktop is one canvas and a
+selection can span monitors.
 
 ## Why is there no tray icon on GNOME Wayland?
 

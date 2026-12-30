@@ -29,13 +29,15 @@ the common annotation pass.
 
 ## Wayland is a first-class path, with explicit limits
 
-On GNOME the pixels come from the desktop portal and each monitor gets its own
-fullscreen overlay over its slice of the frozen capture. On KDE the overlay uses
-layer-shell, and the clipboard keeper can use `wlr-data-control`. There is no
-GNOME Shell extension.
+On GNOME the desktop portal opens GNOME's native interactive screenshot UI over
+all monitors and Snip Tux imports the cropped result into its editor. On KDE
+Snip Tux draws its own per-output layer-shell overlay over the frozen capture,
+and the clipboard keeper can use `wlr-data-control`. There is no GNOME Shell
+extension.
 
-The limits are stated instead of hidden: window mode is X11-only, and a
-selection cannot span two monitors on Wayland.
+The limits are stated instead of hidden: on GNOME the selection modes belong to
+GNOME's native UI; on KDE/wlroots window mode is unavailable and a selection
+cannot span two monitors with Snip Tux's own overlay.
 
 ## What Snip Tux does not try to do
 

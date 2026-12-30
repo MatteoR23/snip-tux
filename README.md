@@ -35,8 +35,9 @@ tray do not pull in a browser engine or a second GUI toolkit.
 ## Features
 
 - Rectangle, window, fullscreen and freeform capture on X11.
-- Wayland through the desktop portal: per-monitor fullscreen overlay on GNOME,
-  `gtk4-layer-shell` on KDE and other compositors that expose it.
+- Wayland through the desktop portal: GNOME's native interactive screenshot UI
+  on GNOME, per-output `gtk4-layer-shell` overlay on KDE and other compositors
+  that expose it.
 - Multi-monitor virtual desktop, including mixed DPI and rotated outputs.
 - Capture delay (3 / 5 / 10 seconds).
 - Frozen-screen overlay with crosshair, size label and a floating mode bar.
@@ -138,7 +139,7 @@ autostart entry.
 | Environment | Status |
 |---|---|
 | X11 (XFCE, KDE X11, i3, GNOME Xorg, ...) | Supported |
-| GNOME Wayland | Supported (0.4 beta): portal + per-monitor fullscreen overlay |
+| GNOME Wayland | Supported (0.4 beta): portal + GNOME native screenshot UI |
 | KDE Plasma 6 Wayland | Supported (0.4 beta): portal + layer-shell |
 | wlroots / niri (sway, Hyprland, labwc, river, wayfire) | Layer-shell where supported, else fullscreen overlay |
 | Other Wayland without layer-shell | Degraded: fullscreen overlay + editor crop |
@@ -151,14 +152,17 @@ expected limitation.
 
 ## Limits
 
-- Window mode is not available on Wayland: there is no portable window
-  enumeration and the portal does not expose the target window.
-- A selection cannot span two monitors on Wayland. Each output gets its own
-  overlay and the selection stays on the output where it started.
+- On KDE/wlroots window mode is not available: there is no portable window
+  enumeration and the portal does not expose the target window. On GNOME the
+  native screenshot UI chooses what can be captured (area/screen/window);
+  Snip Tux flags do not preselect that mode.
+- On KDE/wlroots a selection cannot span two monitors: each output gets its own
+  overlay and the selection stays on the output where it started. On GNOME the
+  native GNOME screenshot UI spans all monitors.
 - On GNOME Wayland the tray icon is not visible without an AppIndicator
   extension, so there is no resident keeper; the copy lives while the
   application is open.
-- The GNOME Shell portal dialog and real-session Wayland behaviour still need
+- The GNOME native screenshot UI and real-session Wayland behaviour still need
   field testing.
 
 ## Configuration
@@ -170,9 +174,10 @@ hand-editable and comments are preserved when the application updates a value.
 ## FAQ
 
 **Does it work on Wayland?**
-Yes on GNOME and KDE through the desktop portal. Compositors that expose
-layer-shell get the per-output overlay; the others fall back to a fullscreen
-overlay. Wayland is a public beta.
+Yes on GNOME and KDE through the desktop portal. On GNOME Snip Tux uses GNOME's
+native interactive screenshot UI; on KDE and compositors that expose layer-shell
+it draws its own per-output overlay, falling back to fullscreen overlays
+elsewhere. Wayland is a public beta.
 
 **Is it a drop-in replacement for Flameshot or Spectacle?**
 No. It is a different workflow: frozen overlay, four modes and an editor with

@@ -5,7 +5,7 @@
 | Environment | Capture | Overlay | Window mode | Status |
 |---|---|---|---|---|
 | X11: XFCE, KDE X11, i3, GNOME Xorg, ... | `XGetImage` + XShm | full-desktop canvas | EWMH | supported since 0.1 |
-| GNOME Wayland | portal screenshot | fullscreen toplevel per output | rectangle only | 0.4 beta* |
+| GNOME Wayland | portal screenshot (`interactive: true`) | GNOME native screenshot UI | GNOME UI | 0.4 beta* |
 | KDE Plasma 6 Wayland | portal screenshot (KWin backend) | layer-shell per output | rectangle only | 0.4 beta* |
 | wlroots: sway, Hyprland, labwc, river, wayfire; niri | portal screenshot | layer-shell where supported, else fullscreen | rectangle only | 0.4 beta* |
 | Flatpak on KDE / wlroots | portal screenshot | layer-shell / fullscreen | not available (sandbox) | in progress |
@@ -19,18 +19,24 @@ rotation — is verified by users in the field. Report what breaks.
 
 ## Why the portal, not a Shell extension
 
-On GNOME Wayland a third-party application cannot read the framebuffer. The
-Screenshot portal returns a frozen PNG of the desktop; Snip Tux slices it into
-one frame per monitor and puts a fullscreen selection toplevel on each monitor
-with `fullscreen_on_monitor`. No Shell extension is needed and nothing is drawn
-above a live desktop. KDE uses the same portal and a layer-shell surface, so
-the selection sits above panels and windows.
+On GNOME Wayland a third-party application cannot read the framebuffer. Snip
+Tux calls the Screenshot portal with `interactive: true`; GNOME Shell opens its
+native screenshot UI over all monitors, lets the user pick area/screen/window
+(including across monitors) and returns the cropped PNG. Snip Tux imports that
+image directly into its editor, without its own overlay and without the
+Screenshot portal flash. No Shell extension is needed.
 
-The limits are real: the portal can show a permission dialog and GNOME's
-screenshot flash on a capture; a Wayland toplevel covers one output; a drag
-cannot cross the boundary between two surfaces; and window mode needs a
-portable window enumeration that neither GNOME nor the portal exposes. When
-neither X11 nor the portal is available the binary exits 3 with the reason.
+KDE and wlroots use the non-interactive Screenshot portal and Snip Tux's own
+overlay: a layer-shell surface per output (or fullscreen toplevel fallback),
+with the frozen desktop split into one frame per monitor. The selection stays
+on the output where it starts.
+
+The limits are real: on KDE/wlroots a Wayland toplevel covers one output and a
+drag cannot cross two surfaces; on GNOME the selection and its modes belong to
+GNOME's UI, so Snip Tux's `--rect`/`--window`/`--fullscreen`/freeform flags do
+not preselect GNOME's target. Window mode needs a portable window enumeration
+that neither KDE nor wlroots exposes. When neither X11 nor the portal is
+available the binary exits 3 with the reason.
 
 ## Known limitations
 
@@ -65,12 +71,11 @@ neither X11 nor the portal is available the binary exits 3 with the reason.
 - **Window mode on Wayland**: unavailable; there is no portable window
   enumeration and the portal does not expose the target window. The rectangle
   frames the window by hand.
-- **Multi-monitor on Wayland**: each output has its own overlay surface and
-  its own frozen frame, and a selection is confined to the output where it
-  starts. GNOME uses one fullscreen toplevel per monitor
-  (`fullscreen_on_monitor`); KDE/wlroots use one layer-shell surface per output.
-  Selecting across two monitors is not possible without a GNOME Shell extension
-  or delegating the selection to GNOME's own screenshot UI.
+- **Multi-monitor on Wayland**: on GNOME the native GNOME screenshot UI owns
+  the selection over all monitors, so area selection can span monitors; Snip
+  Tux receives one cropped PNG. On KDE/wlroots each output has its own overlay
+  surface and frozen frame (`fullscreen_on_monitor`/`set_monitor`), and a
+  selection is confined to the output where it starts.
 - **Autostart**: answering "keep in background" writes
   `$XDG_CONFIG_HOME/autostart/snip-tux.desktop`, which runs `snip-tux
   --resident`; the tray menu's "Start at login" toggles the same entry. Without

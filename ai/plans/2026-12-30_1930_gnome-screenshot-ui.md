@@ -2,19 +2,19 @@
 
 ## Stato avanzamento
 
-- Stato: pronto
-- Avanzamento: 0/4 passi (0%)
-- Ultimo aggiornamento: 2026-12-30 1930
-- In corso: —
-- Bloccato da: —
-- Prossima azione: attendere l'ok dell'autore e avviare S1 — richiesta interattiva e decodifica PNG
+- Stato: in corso
+- Avanzamento: 3/4 passi (75%)
+- Ultimo aggiornamento: 2026-12-30 1932
+- In corso: S4 — verifica reale GNOME, PSS e chiusura
+- Bloccato da: serve la verifica manuale della UI GNOME interattiva e del Flatpak
+- Prossima azione: provare la UI nativa GNOME sul binario installato e riportare l'esito
 
 | Passo | Stato |
 |---|---|
-| S1 — Richiesta interattiva e decodifica PNG | da fare |
-| S2 — Integrazione flusso app, cancellazione e cleanup | da fare |
-| S3 — Test, documentazione e verifica Flatpak | da fare |
-| S4 — Verifica reale GNOME, PSS e chiusura | da fare |
+| S1 — Richiesta interattiva e decodifica PNG | fatto |
+| S2 — Integrazione flusso app, cancellazione e cleanup | fatto |
+| S3 — Test, documentazione e verifica Flatpak | fatto |
+| S4 — Verifica reale GNOME, PSS e chiusura | in corso |
 
 - Data: 2026-12-30
 - Timebox: 1 sessione
@@ -178,6 +178,30 @@ Non cambiano:
 - [ ] PSS misurato e registrato.
 - [ ] Piano aggiornato e spostato in `ai/plans/completed/` nel commit di
       chiusura.
+
+## Esito parziale (2026-12-30 1932)
+
+- **S1 — fatto.** `src/capture/portal.rs` aggiunge
+  `PortalSource::capture_interactive()` / `capture_interactive()`: chiamata
+  `Screenshot` con `interactive: true`, `modal: true`, `parent_window=""`,
+  nessuna finestra parent e nessun PermissionStore; risposta 0 con URI →
+  decodifica PNG; risposta 1/2 o URI assente → cancellazione pulita; cleanup
+  best effort del file locale creato da GNOME. Riconoscimento GNOME Wayland
+  isolato con test puro.
+- **S2 — fatto.** `app.rs::capture` instrada GNOME Wayland direttamente a
+  `Document::new(image)` senza overlay; cancellazione → `Ok(None)` e chiusura
+  pulita; errori reali passano da `show_error`. X11 e KDE/wlroots restano sul
+  percorso esistente.
+- **S3 — fatto (test automatici e documentazione).** 213 test Rust verdi,
+  clippy pulito, `./docker/run.sh test` verde (fmt, clippy, test, asset, Xvfb,
+  tray, clipboard). Aggiornati `docs/platform-support.md`, `docs/faq.md`,
+  `docs/architecture.md`, `docs/comparison.md`, `README.md` e
+  `packaging/flatpak/README.md`; il manifest Flatpak non richiede nuovi
+  permessi. RPM ricompilato e reinstallato.
+- **S4 — in corso.** Manca la prova manuale interattiva sulla UI GNOME reale
+  (selezione/annullamento, multi-monitor, file in Pictures, Flatpak reale) e la
+  misura PSS sul nuovo percorso; non dichiaro verificato ciò che non ho potuto
+  automatizzare senza interagire con la UI.
 
 ## Rischi e fallback
 

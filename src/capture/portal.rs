@@ -20,8 +20,9 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use gio::prelude::FileExtManual;
+use gio::prelude::{FileExt, FileExtManual};
 use glib::variant::ToVariant;
+use image::RgbaImage;
 
 use crate::display::{Output, Rect, Transform};
 
@@ -208,6 +209,41 @@ pub fn parse_response(params: &glib::Variant) -> Result<String> {
         .context("the screenshot portal returned no uri")
 }
 
+/// Extract the URI from an interactive GNOME screenshot response.
+///
+/// Closing or cancelling the GNOME screenshot UI comes back as response code 1
+/// or 2 (or no URI); all of those mean a clean cancellation.
+pub fn parse_interactive_response(params: &glib::Variant) -> Result<Option<String>> {
+    if params.type_().as_str() != "(ua{sv})" {
+        bail!("the screenshot response is not (u, a{{sv}})");
+    }
+
+    let code = params
+        .child_value(0)
+        .get::<u32>()
+        .context("the screenshot response has no code")?;
+    if code != 0 {
+        return Ok(None);
+    }
+
+    let results = glib::VariantDict::new(Some(&params.child_value(1)));
+    Ok(results
+        .lookup_value("uri", Some(glib::VariantTy::STRING))
+        .and_then(|uri| uri.get::<String>()))
+}
+
+/// Whether the current session is GNOME on Wayland.
+pub fn should_use_native_ui() -> bool {
+    super::is_wayland_session()
+        && desktop_is_gnome(&std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default())
+}
+
+fn desktop_is_gnome(desktop: &str) -> bool {
+    desktop
+        .split(':')
+        .any(|part| part.to_ascii_lowercase().contains("gnome"))
+}
+
 /// A [`PixelSource`] backed by the desktop screenshot portal.
 pub struct PortalSource {
     connection: gio::DBusConnection,
@@ -315,7 +351,7 @@ impl PortalSource {
         #[cfg(not(feature = "wayland"))]
         let parent_handle = "";
 
-        let parameters = screenshot_parameters(&token, parent_handle);
+        let parameters = screenshot_parameters(&token, parent_handle, false);
         let reply_type = glib::VariantTy::new("(o)").context("(o) is a valid D-Bus signature")?;
         let reply = self
             .connection
@@ -450,6 +486,103 @@ fn clear_screenshot_permission(connection: &gio::DBusConnection) -> Result<()> {
     Ok(())
 }
 
+impl PortalSource {
+    /// Capture through GNOME's native interactive screenshot UI.
+    ///
+    /// Returns `Ok(None)` when the user cancels or closes the UI. The UI itself
+    /// is the permission prompt, so this path does not touch the PermissionStore.
+    pub fn capture_interactive(&mut self) -> Result<Option<RgbaImage>> {
+        let Some(uri) = self.request_interactive()? else {
+            return Ok(None);
+        };
+        let png = read_uri(&uri)?;
+        let image = image::load_from_memory_with_format(&png, image::ImageFormat::Png)
+            .context("decoding the interactive screenshot PNG")?
+            .to_rgba8();
+        if image.width() == 0 || image.height() == 0 {
+            bail!("the screenshot portal returned an empty image");
+        }
+        delete_uri_file(&uri);
+        Ok(Some(image))
+    }
+
+    fn request_interactive(&mut self) -> Result<Option<String>> {
+        let token = format!("snip_tux_{}", self.next_token);
+        self.next_token += 1;
+
+        let sender = self
+            .connection
+            .unique_name()
+            .context("the session bus connection has no unique name")?;
+        let path = request_path(&sender, &token);
+
+        let response = Rc::new(RefCell::new(None::<glib::Variant>));
+        let main_loop = Rc::new(glib::MainLoop::new(None, false));
+        let mut subscriptions = vec![subscribe_response(
+            &self.connection,
+            &path,
+            response.clone(),
+            main_loop.clone(),
+        )];
+
+        let parameters = screenshot_parameters(&token, "", true);
+        let reply_type = glib::VariantTy::new("(o)").context("(o) is a valid D-Bus signature")?;
+        let reply = self
+            .connection
+            .call_sync(
+                Some(PORTAL_NAME),
+                PORTAL_PATH,
+                SCREENSHOT_INTERFACE,
+                "Screenshot",
+                Some(&parameters),
+                Some(reply_type),
+                gio::DBusCallFlags::NONE,
+                timeout_ms(self.timeout),
+                gio::Cancellable::NONE,
+            )
+            .context("calling org.freedesktop.portal.Screenshot (interactive)")?;
+
+        let handle = reply
+            .child_value(0)
+            .get::<String>()
+            .context("the portal returned no request handle")?;
+        if handle != path {
+            subscriptions.push(subscribe_response(
+                &self.connection,
+                &handle,
+                response.clone(),
+                main_loop.clone(),
+            ));
+        }
+
+        if response.borrow().is_none() {
+            main_loop.run();
+        }
+        drop(subscriptions);
+
+        let Some(response) = response.borrow_mut().take() else {
+            bail!("the interactive screenshot request ended without a response");
+        };
+        parse_interactive_response(&response)
+    }
+}
+
+/// Decode the interactive portal result in one place for callers/tests.
+pub fn capture_interactive() -> Result<Option<RgbaImage>> {
+    let mut source = PortalSource::connect()?;
+    source.capture_interactive()
+}
+
+fn delete_uri_file(uri: &str) {
+    if !uri.starts_with("file://") {
+        return;
+    }
+    let file = gio::File::for_uri(uri);
+    if let Err(error) = file.delete(gio::Cancellable::NONE) {
+        tracing::debug!(%error, "could not remove GNOME screenshot file");
+    }
+}
+
 impl PixelSource for PortalSource {
     fn capture_all(&mut self) -> Result<Vec<Frame>> {
         let uri = self.request()?;
@@ -487,10 +620,10 @@ fn subscribe_response(
 /// this is a top-level capture with no parent window. The second is the
 /// options dictionary. The portal rejects any other signature, including a
 /// wrapped variant `(v)`.
-fn screenshot_parameters(token: &str, parent_window: &str) -> glib::Variant {
+fn screenshot_parameters(token: &str, parent_window: &str, interactive: bool) -> glib::Variant {
     let options = glib::VariantDict::new(None);
     options.insert_value("handle_token", &token.to_variant());
-    options.insert_value("interactive", &false.to_variant());
+    options.insert_value("interactive", &interactive.to_variant());
     // A modal request keeps the permission dialog tied to the capture instead
     // of leaving it behind after the call returns.
     options.insert_value("modal", &true.to_variant());
@@ -861,7 +994,7 @@ mod tests {
 
     #[test]
     fn screenshot_parameters_match_the_portal_signature() {
-        let parameters = screenshot_parameters("snip_tux_1", "wayland:exported-handle");
+        let parameters = screenshot_parameters("snip_tux_1", "wayland:exported-handle", false);
 
         assert_eq!(parameters.type_().as_str(), "(sa{sv})");
         let parent = parameters
@@ -891,6 +1024,62 @@ mod tests {
                 .and_then(|value| value.get::<bool>()),
             Some(true)
         );
+    }
+
+    #[test]
+    fn interactive_parameters_request_the_gnome_screenshot_ui() {
+        let parameters = screenshot_parameters("snip_tux_2", "", true);
+
+        assert_eq!(parameters.type_().as_str(), "(sa{sv})");
+        let parent = parameters
+            .child_value(0)
+            .get::<String>()
+            .expect("parent window");
+        assert_eq!(parent, "");
+        let options_variant = parameters.child_value(1);
+        let options = glib::VariantDict::new(Some(&options_variant));
+        assert_eq!(
+            options
+                .lookup_value("interactive", Some(glib::VariantTy::BOOLEAN))
+                .and_then(|value| value.get::<bool>()),
+            Some(true)
+        );
+        assert_eq!(
+            options
+                .lookup_value("modal", Some(glib::VariantTy::BOOLEAN))
+                .and_then(|value| value.get::<bool>()),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn interactive_response_treats_cancel_and_code_2_as_none() {
+        let uri =
+            parse_interactive_response(&response(0, Some("file:///tmp/ui.png"))).expect("parse");
+        assert_eq!(uri.as_deref(), Some("file:///tmp/ui.png"));
+
+        assert_eq!(
+            parse_interactive_response(&response(1, None)).expect("parse"),
+            None
+        );
+        assert_eq!(
+            parse_interactive_response(&response(2, None)).expect("parse"),
+            None
+        );
+        assert_eq!(
+            parse_interactive_response(&response(0, None)).expect("parse"),
+            None
+        );
+    }
+
+    #[test]
+    fn native_ui_is_selected_only_for_gnome_desktops() {
+        assert!(desktop_is_gnome("GNOME"));
+        assert!(desktop_is_gnome("ubuntu:GNOME"));
+        assert!(desktop_is_gnome("GNOME-Classic"));
+        assert!(!desktop_is_gnome("KDE"));
+        assert!(!desktop_is_gnome("sway"));
+        assert!(!desktop_is_gnome(""));
     }
 
     #[test]

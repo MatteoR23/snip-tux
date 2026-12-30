@@ -30,9 +30,9 @@ Runtime selection order:
 3. wlroots/niri Wayland: portal screencopy pixels + layer-shell per output + compositor IPC where available.
 4. Other Wayland / Flatpak: portal pixels + layer-shell overlay if available;
    otherwise fullscreen capture into the editor (no rectangle overlay).
-5. GNOME Wayland: portal screenshot split per output + one fullscreen toplevel
-   per monitor (`fullscreen_on_monitor`) with the selection confined to the
-   output where it starts.
+5. GNOME Wayland: portal Screenshot with `interactive: true`, GNOME's native
+   screenshot UI over all monitors, then direct import of the cropped PNG into
+   the editor (no Snip Tux overlay). KDE/wlroots and X11 keep the custom canvas.
 
 ## Coordinate model
 
@@ -179,13 +179,13 @@ editor closes, so image buffers and GTK/GL state are not kept between captures.
   `org.freedesktop.portal.Screenshot`; XWayland also sets `DISPLAY`, so the
   Wayland check comes first. An X11 session uses `XShm` as before. When neither
   is available the binary exits 3 with the reason.
-- Overlay: the same `overlay::canvas` runs on three hosts: the virtual-desktop
-  X11 window, a fullscreen `xdg_toplevel` per monitor on GNOME
-  (`gtk_window_fullscreen_on_monitor`), and a `gtk4-layer-shell` surface per
-  output on KDE/wlroots (`set_monitor`). On Wayland each monitor gets its own
-  canvas; a drag stays on the surface where it starts, which is why the
-  selection cannot cross the monitor boundary. The portal permission dialog and
-  GNOME's own screenshot flash are handled by GNOME, not by the overlay.
+- Overlay: on GNOME Wayland there is no Snip Tux overlay: the portal runs
+  GNOME's native interactive screenshot UI (`interactive: true`) over the live
+  desktop, and Snip Tux imports the returned cropped PNG. On KDE/wlroots the
+  same `overlay::canvas` runs one `gtk4-layer-shell` surface per output (or a
+  fullscreen toplevel fallback); on X11 it runs the virtual-desktop
+  override-redirect window. On KDE/wlroots each Wayland surface keeps its own
+  frozen frame and the drag stays where it starts.
 - Window mode is unavailable on Wayland: there is no portable window
   enumeration and the portal does not expose the target window. The rectangle
   still frames a window by hand.
