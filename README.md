@@ -9,10 +9,10 @@ rectangle/window/fullscreen/freeform selection, annotations and OCR.
 Written in Rust with GTK4 and libadwaita, with no Electron, Qt or Python
 runtime.
 
-> **0.4 is a public beta.** X11 is covered by the headless test suite; Wayland
-> is exercised by container harnesses, and real-session feedback is what the
-> project needs now. See [platform support](docs/platform-support.md) for the
-> exact limits.
+> **0.5 is a public beta.** X11 is covered by the headless test suite; Wayland
+> is exercised by container harnesses and the GNOME extension is verified on
+> GNOME Shell 51.2. Real-session feedback is what the project needs now. See
+> [platform support](docs/platform-support.md) for the exact limits.
 
 <p align="center">
   <img src="docs/assets/demo.gif" alt="Snip Tux: overlay, selection, editor and highlight" width="80%">
@@ -34,11 +34,15 @@ tray do not pull in a browser engine or a second GUI toolkit.
 
 ## Features
 
-- Rectangle, window, fullscreen and freeform capture on X11.
-- Wayland through the desktop portal: on GNOME an optional GNOME Shell capture
-  extension gives Snip Tux its own overlay and cross-monitor selection, with
-  automatic fallback to GNOME's native interactive screenshot UI; per-output
-  `gtk4-layer-shell` overlay on KDE and other compositors that expose it.
+- Rectangle, window, fullscreen and freeform capture on X11, and on GNOME
+  Wayland with the optional GNOME Shell extension (cross-monitor selection
+  included).
+- Wayland: on GNOME the optional GNOME Shell capture extension freezes the
+  compositor stage and gives Snip Tux its own overlay and cross-monitor
+  selection, with automatic fallback to GNOME's native interactive screenshot
+  UI through the desktop portal; on KDE and other compositors that expose
+  `gtk4-layer-shell` Snip Tux uses the portal screenshot with a per-output
+  layer-shell overlay.
 - Multi-monitor virtual desktop, including mixed DPI and rotated outputs.
 - Capture delay (3 / 5 / 10 seconds).
 - Frozen-screen overlay with crosshair, size label and a floating mode bar.
@@ -96,20 +100,23 @@ sudo ./install.sh              # or: PREFIX=$HOME/.local ./install.sh
 
 ### Optional GNOME extension
 
-Native packages install the GNOME extension files but never enable them. On
-GNOME Wayland, enable it once and log out and back in:
+Native packages install the GNOME extension files under
+`/usr/share/gnome-shell/extensions/snip-tux@matteor23.github.io/` but never
+enable them. On GNOME Wayland, log out and back in once after installing so
+GNOME Shell discovers the extension, then enable it:
 
 ```bash
 gnome-extensions enable snip-tux@matteor23.github.io
 ```
 
-Without the extension Snip Tux automatically uses GNOME's native screenshot UI
-through the desktop portal. The Flatpak does not include or install the
-extension.
+After updating the extension files, log out and back in again so GNOME Shell
+loads the new code. Without the extension Snip Tux automatically uses GNOME's
+native screenshot UI through the desktop portal. The Flatpak does not include
+or install the extension.
 
 ### Flathub
 
-The Flathub package is in progress for 0.4. Until it is accepted, use the Debian
+The Flathub package is in progress for 0.5. Until it is accepted, use the Debian
 package, the Fedora RPM or the tarball. The Flatpak build is portal-first;
 sandbox limits are documented in the release notes.
 
@@ -153,8 +160,8 @@ autostart entry.
 | Environment | Status |
 |---|---|
 | X11 (XFCE, KDE X11, i3, GNOME Xorg, ...) | Supported |
-| GNOME Wayland | Supported (0.4 beta): optional GNOME extension + native screenshot UI fallback |
-| KDE Plasma 6 Wayland | Supported (0.4 beta): portal + layer-shell |
+| GNOME Wayland | Supported (0.5 beta): optional GNOME extension + native screenshot UI fallback |
+| KDE Plasma 6 Wayland | Supported (0.5 beta): portal + layer-shell |
 | wlroots / niri (sway, Hyprland, labwc, river, wayfire) | Layer-shell where supported, else fullscreen overlay |
 | Other Wayland without layer-shell | Degraded: fullscreen overlay + editor crop |
 | Flatpak on KDE / wlroots | In progress: portal + rectangle/fullscreen |
@@ -175,14 +182,16 @@ expected limitation.
   overlay and the selection stays on the output where it started. On GNOME
   with the optional extension Snip Tux's overlay shares the selection across
   monitors; without it the native GNOME screenshot UI spans all monitors.
-- The extension is optional and never auto-enabled; on Wayland log out and back
-  in after installing or updating it. The Flatpak does not include it and
-  always uses the portal fallback.
+- The extension is optional and never auto-enabled. On GNOME Wayland, log out
+  and back in after installing it so GNOME Shell discovers it, then enable it;
+  log out and back in again after updating its files. The Flatpak does not
+  include it and always uses the portal fallback.
 - On GNOME Wayland the tray icon is not visible without an AppIndicator
   extension, so there is no resident keeper; the copy lives while the
   application is open.
-- The GNOME extension, native screenshot UI and real-session Wayland behaviour
-  still need field testing.
+- The GNOME extension is verified on Fedora 45 with GNOME Shell 51.2 Wayland;
+  other GNOME versions, mixed DPI/rotation and the remaining Wayland desktop
+  environments still need field testing.
 
 ## Configuration
 
@@ -193,11 +202,12 @@ hand-editable and comments are preserved when the application updates a value.
 ## FAQ
 
 **Does it work on Wayland?**
-Yes on GNOME and KDE through the desktop portal. On GNOME Snip Tux can use the
-optional GNOME Shell extension for its own overlay and cross-monitor selection,
-falling back automatically to GNOME's native interactive screenshot UI. On KDE
-and compositors that expose layer-shell it draws its own per-output overlay,
-falling back to fullscreen overlays elsewhere. Wayland is a public beta.
+Yes on GNOME and KDE. On GNOME with the optional GNOME Shell extension Snip Tux
+uses its own frozen overlay and cross-monitor selection; without the extension
+it falls back automatically to GNOME's native interactive screenshot UI through
+the desktop portal. On KDE and compositors that expose layer-shell it uses the
+portal screenshot and draws its own per-output overlay, falling back to
+fullscreen overlays elsewhere. Wayland is a public beta in 0.5.
 
 **Is it a drop-in replacement for Flameshot or Spectacle?**
 No. It is a different workflow: frozen overlay, four modes and an editor with

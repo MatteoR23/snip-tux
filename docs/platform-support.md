@@ -5,17 +5,18 @@
 | Environment | Capture | Overlay | Window mode | Status |
 |---|---|---|---|---|
 | X11: XFCE, KDE X11, i3, GNOME Xorg, ... | `XGetImage` + XShm | full-desktop canvas | EWMH | supported since 0.1 |
-| GNOME Wayland | optional GNOME Shell extension freeze, else portal (`interactive: true`) | Snip Tux overlay with extension, else GNOME native UI | Snip Tux with extension, else GNOME UI | 0.4 beta* |
-| KDE Plasma 6 Wayland | portal screenshot (KWin backend) | layer-shell per output | rectangle only | 0.4 beta* |
-| wlroots: sway, Hyprland, labwc, river, wayfire; niri | portal screenshot | layer-shell where supported, else fullscreen | rectangle only | 0.4 beta* |
+| GNOME Wayland | optional GNOME Shell extension freeze, else portal (`interactive: true`) | Snip Tux overlay with extension, else GNOME native UI | Snip Tux with extension, else GNOME UI | 0.5 beta* |
+| KDE Plasma 6 Wayland | portal screenshot (KWin backend) | layer-shell per output | rectangle only | 0.5 beta* |
+| wlroots: sway, Hyprland, labwc, river, wayfire; niri | portal screenshot | layer-shell where supported, else fullscreen | rectangle only | 0.5 beta* |
 | Flatpak on KDE / wlroots | portal screenshot | layer-shell / fullscreen | not available (sandbox) | in progress |
 | Other Wayland | portal screenshot | fullscreen | rectangle only | degraded |
 | GNOME Xorg | `XGetImage` | full-desktop canvas | EWMH | works via the X11 backend |
 
-* **Wayland is a public beta in 0.4 and still needs testing; it may contain
-bugs.** The container harnesses exercise the code path; the real-session
-matrix — the portal permission dialog, the GNOME Shell, 2x, multiple monitors,
-rotation — is verified by users in the field. Report what breaks.
+* **Wayland is a public beta in 0.5 and still needs testing; it may contain
+bugs.** The container harnesses exercise the code paths; the GNOME extension is
+also verified on Fedora 45 / GNOME Shell 51.2 with two monitors. The rest of
+the real-session matrix — other GNOME versions, 2x, rotation, other desktops —
+is verified by users in the field. Report what breaks.
 
 ## Optional GNOME extension and portal fallback
 
@@ -28,9 +29,10 @@ without the portal flash, sound or permission dialog.
 
 The extension is never enabled automatically and is not included in the
 Flatpak; native packages install its files under
-`/usr/share/gnome-shell/extensions/`, and the user enables it with
-`gnome-extensions enable snip-tux@matteor23.github.io` (on Wayland, log out and
-back in after installing). It is optional: when it is missing, disabled,
+`/usr/share/gnome-shell/extensions/`, then the user logs out and back in once
+so GNOME Shell discovers it and enables it with
+`gnome-extensions enable snip-tux@matteor23.github.io` (after updating the
+extension files, log out and back in again). It is optional: when it is missing, disabled,
 incompatible or fails before freezing, Snip Tux automatically calls the
 Screenshot portal with `interactive: true`. GNOME's native screenshot UI then
 handles area/screen/window selection over all monitors and returns the cropped
@@ -54,10 +56,12 @@ with the reason.
 
 ## Known limitations
 
-- **Real-session coverage**: the project verifies Wayland and GNOME Xorg in
-  headless harnesses only. The portal permission dialog, the GNOME Shell, 2x,
-  two monitors, rotation and the editor position under GNOME Xorg are checked
-  by users; a defect reported there is a bug to fix, not an expected limit.
+- **Real-session coverage**: X11 and the GNOME/KDE Wayland code paths are
+  covered by headless harnesses. The optional GNOME extension is also verified
+  on Fedora 45 / GNOME Shell 51.2 Wayland with two 1920×1080 monitors; other
+  GNOME versions, 2x, rotation, other Wayland desktops and the editor position
+  under GNOME Xorg are checked by users. A defect reported there is a bug to
+  fix, not an expected limit.
 - **X11**: root coordinates are non-negative; negative offsets are a Wayland
   logical-layout concept. 30-bit visuals and HDR are not supported.
 - **KDE Wayland**: KWin D-Bus interfaces are available to unsandboxed
@@ -88,9 +92,11 @@ with the reason.
   a capture is a child process that exits when the editor closes. It runs only
   when `[tray].enabled` is true. The tray is available on X11 and KDE Wayland;
   GNOME exposes no tray without an extension, so no keeper runs there.
-- **Window mode on Wayland**: unavailable; there is no portable window
-  enumeration and the portal does not expose the target window. The rectangle
-  frames the window by hand.
+- **Window mode on Wayland**: on KDE/wlroots it is unavailable: there is no
+  portable window enumeration and the portal does not expose the target window,
+  so the rectangle frames the window by hand. On GNOME it requires the optional
+  extension (GNOME Shell supplies the window list); without it the native GNOME
+  screenshot UI chooses the target.
 - **Multi-monitor on Wayland**: on GNOME with the optional extension Snip Tux's
   overlay spans all monitors and a selection can cross their boundary; without
   the extension the native GNOME screenshot UI owns the selection over all
@@ -134,6 +140,6 @@ release.
 | GNOME Wayland, code path | `docker/gnome-wayland`: Mutter headless + virtual monitor + test frame |
 | GNOME extension, pure modules | `gjs -m tests/gnome-extension.test.js` (protocol and geometry) |
 | KDE Wayland, code path | `docker/kde-wayland`: KWin virtual + layer-shell + `wlr-data-control` |
-| GNOME/KDE Wayland, real session | field testing by users of 0.4.x: portal dialog, 2x, two monitors, rotation |
+| GNOME/KDE Wayland, real session | GNOME extension verified on GNOME Shell 51.2 (two monitors); remaining 0.5.x matrix tested by users |
 | wlroots | nested sway/headless sway |
 | Flatpak | clean container on KDE/wlroots and GNOME |

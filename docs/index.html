@@ -87,7 +87,7 @@
 
     <main>
       <section class="hero" style="border-top:0">
-        <span class="badge">0.4 public beta</span>
+        <span class="badge">0.5 public beta</span>
         <h1>Screenshot, annotate, OCR.<br>Native on Linux.</h1>
         <p class="lead">Snip Tux starts with a frozen overlay, lets you switch between four capture modes before the first click, then opens an editor with annotations and text recognition. Rust + GTK4, no Electron.</p>
         <div class="buttons">
@@ -130,7 +130,7 @@
 
       <section id="install">
         <h2>Install</h2>
-        <p style="color:var(--muted); margin-top:0">0.4 is a public beta. The signed APT repository and the tarball are available now; Flathub is in progress.</p>
+        <p style="color:var(--muted); margin-top:0">0.5 is a public beta. The signed APT repository and the tarball are available now; Flathub is in progress.</p>
         <div class="install">
           <div>
             <h3>Debian 13 — APT</h3>
@@ -157,10 +157,9 @@ sudo ./install.sh</code></pre>
       <section id="limits">
         <h2>Known limits</h2>
         <ul class="limits">
-          <li>Window mode is X11-only: Wayland does not expose a portable window list.</li>
-          <li>A selection cannot span two monitors on Wayland; each output has its own overlay.</li>
+          <li>On KDE/wlroots window mode and cross-monitor selection are unavailable; the optional GNOME Shell extension provides both on GNOME, with fallback to GNOME's native screenshot UI.</li>
           <li>The tray icon is not visible on GNOME Wayland without an AppIndicator extension.</li>
-          <li>The GNOME Shell portal dialog, 2x, multiple monitors and rotation are being tested on real sessions by users.</li>
+          <li>The GNOME extension is verified on GNOME Shell 51.2; other GNOME versions, mixed DPI/rotation and the remaining Wayland desktops are still being tested.</li>
         </ul>
       </section>
 

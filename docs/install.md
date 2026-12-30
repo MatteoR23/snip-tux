@@ -1,6 +1,6 @@
 # Install
 
-Snip Tux 0.4 is a public beta. Pick the channel that matches your distribution;
+Snip Tux 0.5 is a public beta. Pick the channel that matches your distribution;
 the Debian package, the Fedora RPM and the tarball are available now, Flathub is
 in progress.
 
@@ -90,7 +90,7 @@ Make sure `$HOME/.local/bin` is in `PATH`.
 
 ## Flathub
 
-The Flathub package is in progress for 0.4. When it is accepted, install it with:
+The Flathub package is in progress for 0.5. When it is accepted, install it with:
 
 ```bash
 flatpak install flathub io.github.MatteoR23.snip_tux
@@ -143,16 +143,17 @@ is not visible without an AppIndicator extension, so there is no keeper there.
 
 Native packages install the optional GNOME Wayland capture extension under
 `/usr/share/gnome-shell/extensions/snip-tux@matteor23.github.io/` but do not
-enable it. To use Snip Tux's own overlay and cross-monitor selection on GNOME:
+enable it. Log out and back in once so GNOME Shell discovers it, then enable it
+to use Snip Tux's own overlay and cross-monitor selection on GNOME:
 
 ```bash
 gnome-extensions enable snip-tux@matteor23.github.io
 ```
 
-Log out and back in on Wayland so GNOME Shell loads it. Without the extension,
-Snip Tux automatically uses GNOME's native interactive screenshot UI. The
-Flatpak does not include the extension. `snip-tux --doctor` reports whether it
-is ready, incompatible or absent.
+After updating the extension files, log out and back in again so GNOME Shell
+loads the new code. Without the extension, Snip Tux automatically uses GNOME's
+native interactive screenshot UI. The Flatpak does not include the extension.
+`snip-tux --doctor` reports whether it is ready, incompatible or absent.
 
 ## Uninstall
 

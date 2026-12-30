@@ -2,24 +2,23 @@
 
 ## Is Wayland supported?
 
-Yes on GNOME and KDE through the desktop portal. On GNOME Wayland Snip Tux also
-supports an optional GNOME-only Shell extension
-(`snip-tux@matteor23.github.io`): when installed and enabled it freezes the
-compositor stage and Snip Tux uses its own overlay, mode bar, window list and
-cross-monitor selection, without the portal flash or permission dialog. Without
-the extension (or when it is disabled, incompatible or fails before freezing),
-Snip Tux asks the portal for the native interactive screenshot UI
+Yes on GNOME and KDE. On GNOME Wayland Snip Tux supports an optional GNOME-only
+Shell extension (`snip-tux@matteor23.github.io`): when installed and enabled it
+freezes the compositor stage and Snip Tux uses its own overlay, mode bar, window
+list and cross-monitor selection, without the portal flash or permission dialog.
+Without the extension (or when it is disabled, incompatible or fails before
+freezing), Snip Tux asks the portal for the native interactive screenshot UI
 (`interactive: true`), so GNOME handles area/screen/window selection over all
 monitors and returns the cropped PNG directly to the editor. On KDE and
-compositors that expose `zwlr_layer_shell_v1`, Snip Tux uses its own per-output
-layer-shell overlay over the frozen capture; compositors without layer-shell
-fall back to fullscreen overlays.
+compositors that expose `zwlr_layer_shell_v1`, Snip Tux uses the portal
+screenshot and its own per-output layer-shell overlay; compositors without
+layer-shell fall back to fullscreen overlays.
 
-Wayland is a public beta in 0.4. The portal permission dialog, the GNOME Shell,
-2x, multiple monitors and rotation are being tested on real sessions by users.
-Report what breaks.
+Wayland is a public beta in 0.5. The GNOME extension is verified on Fedora 45
+with GNOME Shell 51.2; the rest of the real-session matrix (other GNOME
+versions, 2x, rotation, other desktops) is tested by users. Report what breaks.
 
-## Why can I not select a window on Wayland?
+## Can I select a window on Wayland?
 
 On KDE/wlroots Snip Tux has no portable window enumeration and the screenshot
 portal does not expose the target window, so window mode stays X11-only there.
@@ -43,9 +42,11 @@ span monitors.
 
 Native packages install its files under
 `/usr/share/gnome-shell/extensions/snip-tux@matteor23.github.io/` but never
-enable it. Run `gnome-extensions enable snip-tux@matteor23.github.io`, then log
-out and back in on Wayland so GNOME Shell loads it; run
-`gnome-extensions disable snip-tux@matteor23.github.io` to go back to the
+enable it. On GNOME Wayland, log out and back in once so GNOME Shell discovers
+the extension, then run
+`gnome-extensions enable snip-tux@matteor23.github.io`. After updating the
+extension files, log out and back in again so GNOME Shell loads the new code.
+Run `gnome-extensions disable snip-tux@matteor23.github.io` to go back to the
 native UI fallback. The Flatpak does not include or install the extension.
 `snip-tux --doctor` reports whether it is ready, incompatible or absent.
 
@@ -93,12 +94,12 @@ The release must link against the GTK 4.18 and libadwaita 1.7 floor, not the
 host's newer libraries. The pinned Debian 13 image is the reference build
 environment.
 
-## Is 0.4 stable?
+## Is 0.5 stable?
 
 It is a public beta. X11 capture and editing are covered by the headless suite.
-Wayland is exercised by container harnesses, and the real-session matrix is
-delegated to users. The known limits are listed in
-[platform-support.md](platform-support.md).
+Wayland is exercised by container harnesses and the GNOME extension is verified
+on GNOME Shell 51.2; the rest of the real-session matrix is delegated to users.
+The known limits are listed in [platform-support.md](platform-support.md).
 
 ## Where do I report a bug?
 
