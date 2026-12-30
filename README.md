@@ -76,7 +76,7 @@ A direct `.deb` download remains available on GitHub Releases.
 ### Fedora 42+
 
 ```bash
-sudo dnf install ./snip-tux-0.4.3-1.x86_64.rpm
+sudo dnf install ./snip-tux-0.5.0-1.x86_64.rpm
 snip-tux --doctor
 ```
 
@@ -88,8 +88,8 @@ and Italian language packs are recommended and can be installed explicitly with
 ### Tarball
 
 ```bash
-tar xf snip-tux-0.4.3-linux-x86_64.tar.gz
-cd snip-tux-0.4.3-linux-x86_64
+tar xf snip-tux-0.5.0-linux-x86_64.tar.gz
+cd snip-tux-0.5.0-linux-x86_64
 sudo ./install.sh              # or: PREFIX=$HOME/.local ./install.sh
 ```
 
