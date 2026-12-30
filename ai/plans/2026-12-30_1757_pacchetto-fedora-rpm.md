@@ -4,7 +4,7 @@
 
 - Stato: pronto
 - Avanzamento: 0/4 passi (0%)
-- Ultimo aggiornamento: 2026-12-30 1757
+- Ultimo aggiornamento: 2026-12-30 1804
 - In corso: —
 - Bloccato da: —
 - Prossima azione: attendere l'ok dell'autore e avviare F1 — specifica RPM, tessdata Fedora e test
@@ -51,7 +51,7 @@ il tarball: nessun repository dnf, COPR o firma GPG in questa fase.
 | Dipendenze RPM | `AutoReqProv: no` e Requires espliciti: `gtk4 >= 4.18`, `libadwaita >= 1.7`, `gtk4-layer-shell`, `tesseract-libs`, `leptonica`, `glibc >= 2.41`; `Recommends: tesseract-langpack-eng, tesseract-langpack-ita` | Evita dipendenze generate dall'rpmbuild Debian e usa i nomi Fedora corretti; `leptess` linka `libtesseract`, quindi serve `tesseract-libs`, non il comando `tesseract` |
 | Formato e nome | `Release: 1` senza `.fcXX`, RPM v4, nome deterministico `snip-tux-<version>-1.<arch>.rpm` | Un solo artefatto generico per Fedora 42+, costruito su Debian; Fedora 42+ legge RPM v4 |
 | Versione nello spec | `tools/release.py prepare` aggiorna `Version:` nello spec insieme a `Cargo.toml` e al resto | La build parte dal tag e deve avere già la versione nuova; `pin` resta solo per PKGBUILD e Flatpak |
-| Tessdata Fedora | Aggiungere `/usr/share/tesseract/tessdata` ai candidati e aggiornare i messaggi OCR/`--doctor` con i nomi dei pacchetti Debian e Fedora | Il pacchetto RPM deve rendere l'OCR utilizzabile senza variabili d'ambiente manuali |
+| Tessdata Fedora | Confermato dall'autore: aggiornare la costante `TESSDATA_CANDIDATES` esistente aggiungendo `/usr/share/tesseract/tessdata`; non passare a `LepTess::new(None, ...)` né usare `TessBaseAPIGetDatapath` in questa fase; aggiornare i messaggi OCR/`--doctor` con i nomi dei pacchetti Debian e Fedora | Il pacchetto RPM deve rendere l'OCR utilizzabile senza variabili d'ambiente manuali; `--doctor` e il controllo delle lingue mancanti hanno comunque bisogno di scoprire la directory prima di inizializzare Tesseract |
 | Architetture | `x86_64` bloccante, `aarch64` best effort come il resto della release | Coerente con la policy attuale dei runner arm64 |
 | Immagine e pin | Aggiungere `rpm` alla Dockerfile; l'immagine pubblicata e il digest in `docker/image.lock` vanno aggiornati prima di usare il target in release | Docker resta la fonte di verità; un'immagine non ancora pinnata con `rpmbuild` deve far fallire presto, non a metà release |
 
@@ -85,7 +85,9 @@ il tarball: nessun repository dnf, COPR o firma GPG in questa fase.
     `THIRD-PARTY-LICENSES.md` in `/usr/share/doc/snip-tux/`;
   - `%files` elenca gli stessi asset del `.deb`, senza script di maintainer e
     senza schema GSettings.
-- Aggiornare `src/editor/ocr.rs`:
+- Aggiornare `src/editor/ocr.rs` (decisione confermata dall'autore il
+  2026-12-30: modifica minima alla lista esistente, senza refactor su
+  `LepTess::new(None, ...)` o `TessBaseAPIGetDatapath`):
   - aggiungere `/usr/share/tesseract/tessdata` a `TESSDATA_CANDIDATES`;
   - aggiornare i messaggi di errore per indicare i language pack sia Debian
     (`tesseract-ocr-<lang>`) sia Fedora (`tesseract-langpack-<lang>`), senza
