@@ -255,7 +255,17 @@ impl PortalSource {
             main_loop.clone(),
         )];
 
-        let parameters = screenshot_parameters(&token);
+        #[cfg(feature = "wayland")]
+        let parent_window = portal_parent_window();
+        #[cfg(feature = "wayland")]
+        let parent_handle = parent_window
+            .as_ref()
+            .map(|parent| parent.handle.as_str())
+            .unwrap_or("");
+        #[cfg(not(feature = "wayland"))]
+        let parent_handle = "";
+
+        let parameters = screenshot_parameters(&token, parent_handle);
         let reply_type = glib::VariantTy::new("(o)").context("(o) is a valid D-Bus signature")?;
         let reply = self
             .connection
@@ -359,7 +369,7 @@ fn subscribe_response(
 /// this is a top-level capture with no parent window. The second is the
 /// options dictionary. The portal rejects any other signature, including a
 /// wrapped variant `(v)`.
-fn screenshot_parameters(token: &str) -> glib::Variant {
+fn screenshot_parameters(token: &str, parent_window: &str) -> glib::Variant {
     let options = glib::VariantDict::new(None);
     options.insert_value("handle_token", &token.to_variant());
     options.insert_value("interactive", &false.to_variant());
@@ -367,7 +377,96 @@ fn screenshot_parameters(token: &str) -> glib::Variant {
     // of leaving it behind after the call returns.
     options.insert_value("modal", &true.to_variant());
 
-    glib::Variant::tuple_from_iter(["".to_variant(), options.end()])
+    glib::Variant::tuple_from_iter([parent_window.to_variant(), options.end()])
+}
+
+/// A transient, invisible Wayland parent window for the portal request.
+///
+/// GNOME's permission dialog rejects requests whose application is not the
+/// focused window. Snip Tux captures before creating any UI surface, so it
+/// would always be rejected. Exporting a tiny transparent toplevel as the
+/// portal parent makes xdg-desktop-portal-gnome show its own dialog parented
+/// to our surface instead of delegating to the focus-restricted GNOME Shell
+/// dialog. The 1x1 fully transparent surface is composited away and does not
+/// change the captured pixels. GTK returns the raw xdg-foreign handle, so the
+/// `wayland:` prefix required by the portal is added here.
+#[cfg(feature = "wayland")]
+struct PortalParentWindow {
+    window: gtk4::Window,
+    handle: String,
+}
+
+#[cfg(feature = "wayland")]
+impl Drop for PortalParentWindow {
+    fn drop(&mut self) {
+        use gtk4::prelude::*;
+        self.window.close();
+    }
+}
+
+#[cfg(feature = "wayland")]
+fn portal_parent_window() -> Option<PortalParentWindow> {
+    use gdk4::prelude::*;
+    use gtk4::prelude::*;
+
+    if !super::is_wayland_session()
+        || !std::env::var("XDG_CURRENT_DESKTOP")
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+            .contains("gnome")
+    {
+        return None;
+    }
+
+    let window = gtk4::Window::new();
+    window.set_title(Some("snip-tux portal parent"));
+    window.set_default_size(1, 1);
+    window.set_decorated(false);
+    window.set_resizable(false);
+    window.set_opacity(0.0);
+    window.present();
+
+    let context = glib::MainContext::default();
+    let deadline = std::time::Instant::now() + Duration::from_millis(500);
+    while !window.is_mapped() && std::time::Instant::now() < deadline {
+        while context.iteration(false) {}
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    if !window.is_mapped() {
+        return None;
+    }
+
+    let surface = window.surface()?;
+    let toplevel = surface.downcast::<gdk4_wayland::WaylandToplevel>().ok()?;
+    let handle: Rc<RefCell<Option<Result<String, String>>>> = Rc::new(RefCell::new(None));
+    let main_loop = glib::MainLoop::new(None, false);
+    let started = {
+        let handle = Rc::clone(&handle);
+        let main_loop = main_loop.clone();
+        toplevel.export_handle(move |_, result| {
+            *handle.borrow_mut() =
+                Some(result.map(str::to_owned).map_err(|error| error.to_string()));
+            main_loop.quit();
+        })
+    };
+    if !started {
+        return None;
+    }
+
+    let timeout_id = {
+        let main_loop = main_loop.clone();
+        glib::timeout_add_local_once(Duration::from_millis(1000), move || main_loop.quit())
+    };
+    if handle.borrow().is_none() {
+        main_loop.run();
+    }
+    timeout_id.remove();
+
+    let exported = handle.borrow_mut().take()?.ok()?;
+    Some(PortalParentWindow {
+        window,
+        handle: format!("wayland:{exported}"),
+    })
 }
 
 /// The request path the portal derives from the caller and its token.
@@ -572,14 +671,14 @@ mod tests {
 
     #[test]
     fn screenshot_parameters_match_the_portal_signature() {
-        let parameters = screenshot_parameters("snip_tux_1");
+        let parameters = screenshot_parameters("snip_tux_1", "wayland:exported-handle");
 
         assert_eq!(parameters.type_().as_str(), "(sa{sv})");
         let parent = parameters
             .child_value(0)
             .get::<String>()
             .expect("parent window");
-        assert_eq!(parent, "");
+        assert_eq!(parent, "wayland:exported-handle");
 
         let options_variant = parameters.child_value(1);
         assert_eq!(options_variant.type_().as_str(), "a{sv}");
