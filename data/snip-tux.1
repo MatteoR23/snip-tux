@@ -76,6 +76,15 @@ Session type, used for backend selection and diagnostics.
 .TP
 .B XDG_CONFIG_HOME
 Base directory for user configuration.
+.TP
+.B TESSDATA_PREFIX
+Directory containing the Tesseract language data. The parent of a
+.IR tessdata
+directory is also accepted.
+.TP
+.B TESSDATA_CANDIDATES
+Colon-separated list of candidate tessdata directories. When set and non-empty,
+it replaces the built-in search list.
 .SH EXIT STATUS
 .TP
 .B 0

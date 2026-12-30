@@ -8,15 +8,17 @@
 # Targets are defined in docker/entrypoint.sh; `./docker/run.sh help` lists
 # them. With no target, `test` runs.
 #
-# The image is published to GHCR and pinned by digest in docker/image.lock. This
-# wrapper pulls it and never builds it. `./docker/run.sh image` is the one
-# explicit local build, for when docker/** changes.
+# The images are published to GHCR and pinned by digest in docker/image.lock
+# (Debian 13: test, build, .deb, tarball) and docker/fedora/image.lock
+# (Fedora 42: .rpm). This wrapper pulls them and never builds them.
+# `./docker/run.sh image` is the one explicit local build, for when docker/**
+# changes.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-LOCK_FILE="${ROOT}/docker/image.lock"
 LOCAL_IMAGE="snip-tux-local:dev"
+LOCAL_FEDORA_IMAGE="snip-tux-local:fedora"
 
 CACHE_DIR="${XDG_CACHE_HOME:-${HOME}/.cache}/snip-tux-docker"
 CARGO_CACHE="${CACHE_DIR}/cargo"
@@ -38,7 +40,7 @@ image_present() {
     docker image inspect "$1" >/dev/null 2>&1
 }
 
-# The only local build. Everything else consumes the published image.
+# The only local build. Everything else consumes the published images.
 if [[ "${TARGET}" == "image" ]]; then
     printf '==> building %s\n' "${LOCAL_IMAGE}"
     docker build \
@@ -46,22 +48,44 @@ if [[ "${TARGET}" == "image" ]]; then
         --tag "${LOCAL_IMAGE}" \
         --quiet \
         "${ROOT}"
-    printf 'run it with: SNIP_TUX_IMAGE=%s ./docker/run.sh test\n' "${LOCAL_IMAGE}"
+    printf '==> building %s\n' "${LOCAL_FEDORA_IMAGE}"
+    docker build \
+        --file "${ROOT}/docker/fedora/Dockerfile" \
+        --tag "${LOCAL_FEDORA_IMAGE}" \
+        --quiet \
+        "${ROOT}"
+    printf 'run them with: SNIP_TUX_IMAGE=%s ./docker/run.sh test\n' "${LOCAL_IMAGE}"
+    printf 'rpm: SNIP_TUX_FEDORA_IMAGE=%s ./docker/run.sh rpm\n' "${LOCAL_FEDORA_IMAGE}"
     exit 0
 fi
 
 # Image resolution.
 #
-# SNIP_TUX_IMAGE is used verbatim and never pulled: that is how a local build or
-# a throwaway override is selected. Otherwise docker/image.lock provides the
-# published image, pinned by digest so two machines cannot silently run
-# different layers.
-if [[ -n "${SNIP_TUX_IMAGE:-}" ]]; then
-    IMAGE_REF="${SNIP_TUX_IMAGE}"
+# SNIP_TUX_IMAGE (or SNIP_TUX_FEDORA_IMAGE for the rpm target) is used verbatim
+# and never pulled: that is how a local build or a throwaway override is
+# selected. Otherwise the matching image.lock provides the published image,
+# pinned by digest so two machines cannot silently run different layers.
+if [[ "${TARGET}" == "rpm" ]]; then
+    LOCK_FILE="${ROOT}/docker/fedora/image.lock"
+    LOCK_IMAGE_KEY="SNIP_TUX_FEDORA_IMAGE"
+    LOCK_DIGEST_KEY="SNIP_TUX_FEDORA_DIGEST"
+    OVERRIDE_IMAGE="${SNIP_TUX_FEDORA_IMAGE:-}"
+    TARGET_CACHE_SUBDIR="fedora"
+else
+    LOCK_FILE="${ROOT}/docker/image.lock"
+    LOCK_IMAGE_KEY="SNIP_TUX_IMAGE"
+    LOCK_DIGEST_KEY="SNIP_TUX_DIGEST"
+    OVERRIDE_IMAGE="${SNIP_TUX_IMAGE:-}"
+    TARGET_CACHE_SUBDIR=""
+fi
+
+if [[ -n "${OVERRIDE_IMAGE}" ]]; then
+    IMAGE_REF="${OVERRIDE_IMAGE}"
     PULL=0
 else
     [[ -r "${LOCK_FILE}" ]] || {
         printf 'error: %s is missing\n' "${LOCK_FILE}" >&2
+        printf 'hint: wait for the image workflow to pin it, or set %s\n' "${LOCK_IMAGE_KEY}" >&2
         exit 1
     }
     # Plain KEY=value parsing instead of sourcing: the lock is data, and an
@@ -69,20 +93,20 @@ else
     lock_value() {
         sed -n "s/^$1=//p" "${LOCK_FILE}" | head -n 1
     }
-    SNIP_TUX_IMAGE="$(lock_value SNIP_TUX_IMAGE)"
-    SNIP_TUX_DIGEST="$(lock_value SNIP_TUX_DIGEST)"
-    [[ -n "${SNIP_TUX_IMAGE}" ]] || {
-        printf 'error: %s must set SNIP_TUX_IMAGE\n' "${LOCK_FILE}" >&2
+    LOCK_IMAGE="$(lock_value "${LOCK_IMAGE_KEY}")"
+    LOCK_DIGEST="$(lock_value "${LOCK_DIGEST_KEY}")"
+    [[ -n "${LOCK_IMAGE}" ]] || {
+        printf 'error: %s must set %s\n' "${LOCK_FILE}" "${LOCK_IMAGE_KEY}" >&2
         exit 1
     }
-    if [[ -n "${SNIP_TUX_DIGEST}" ]]; then
-        IMAGE_REF="${SNIP_TUX_IMAGE}@${SNIP_TUX_DIGEST}"
+    if [[ -n "${LOCK_DIGEST}" ]]; then
+        IMAGE_REF="${LOCK_IMAGE}@${LOCK_DIGEST}"
     else
         # Bootstrap: the image has not been published with this workflow yet.
-        IMAGE_REF="${SNIP_TUX_IMAGE}"
+        IMAGE_REF="${LOCK_IMAGE}"
         printf 'warning: no digest in %s, using the moving tag %s\n' \
-            "${LOCK_FILE}" "${SNIP_TUX_IMAGE}" >&2
-        printf 'hint: ./docker/run.sh image builds the image locally\n' >&2
+            "${LOCK_FILE}" "${LOCK_IMAGE}" >&2
+        printf 'hint: ./docker/run.sh image builds the images locally\n' >&2
     fi
     PULL=1
 fi
@@ -101,12 +125,18 @@ else
     if ! docker pull --quiet "${IMAGE_REF}"; then
         printf '\nerror: cannot pull %s\n' "${IMAGE_REF}" >&2
         printf 'hint: docker login ghcr.io if the package is private\n' >&2
-        printf 'hint: ./docker/run.sh image builds the image locally instead\n' >&2
+        printf 'hint: ./docker/run.sh image builds the images locally instead\n' >&2
         exit 1
     fi
 fi
 
 mkdir -p "${CARGO_CACHE}" "${DOCKER_TARGET_DIR}"
+if [[ -n "${TARGET_CACHE_SUBDIR}" ]]; then
+    mkdir -p "${DOCKER_TARGET_DIR}/${TARGET_CACHE_SUBDIR}"
+    TARGET_DIR="/build/.docker-target/${TARGET_CACHE_SUBDIR}"
+else
+    TARGET_DIR="/build/.docker-target"
+fi
 
 # The image carries one fixed user; the host identity is applied here so files
 # written into the bind mount belong to the invoking user. HOME points at /tmp
@@ -117,7 +147,7 @@ run_args=(
     --user "$(id -u):$(id -g)"
     --env HOME=/tmp
     --env CARGO_HOME=/cache/cargo
-    --env CARGO_TARGET_DIR=/build/.docker-target
+    --env "CARGO_TARGET_DIR=${TARGET_DIR}"
     --env CARGO_TERM_COLOR=always
     --env XDG_CACHE_HOME=/cache
     --volume "${ROOT}:/build"

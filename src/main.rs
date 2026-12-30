@@ -177,7 +177,8 @@ fn report_ocr(config: &Config) {
         None => {
             println!(
                 "ocr: language={language} tessdata=missing \
-                 (install tesseract-ocr and the language packs)"
+                 (Debian: tesseract-ocr + tesseract-ocr-<lang>; \
+                  Fedora: tesseract-libs + tesseract-langpack-<lang>)"
             );
         }
     }

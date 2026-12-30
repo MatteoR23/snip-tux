@@ -1,7 +1,8 @@
 # Install
 
 Snip Tux 0.4 is a public beta. Pick the channel that matches your distribution;
-the Debian package and the tarball are available now, Flathub is in progress.
+the Debian package, the Fedora RPM and the tarball are available now, Flathub is
+in progress.
 
 ## Debian 13
 
@@ -41,7 +42,7 @@ sudo apt update && sudo apt upgrade
 The repository covers Debian 13 (`trixie`, component `main`) for `amd64` and
 `arm64`. It keeps the latest two stable releases. The package targets Debian 13
 and the GTK 4.18 / libadwaita 1.7 floor; on a different distribution use the
-tarball, Flatpak or build from source.
+Fedora RPM (Fedora 42+), tarball, Flatpak or build from source.
 
 ### Direct .deb
 
@@ -51,6 +52,25 @@ A direct download is still available on GitHub Releases:
 sudo apt install ./snip-tux_0.4.3-1_amd64.deb
 snip-tux --doctor
 ```
+
+## Fedora 42+
+
+```bash
+sudo dnf install ./snip-tux-0.4.3-1.x86_64.rpm
+snip-tux --doctor
+```
+
+The RPM is built in a pinned Fedora 42 container and targets Fedora 42+: glibc
+2.41 and the GTK 4.18 / libadwaita 1.7 floor match. It depends on `gtk4`,
+`libadwaita`, `gtk4-layer-shell`, `tesseract-libs`, `leptonica` and `glibc`, and
+recommends the English and Italian language packs. Install them explicitly if
+needed:
+
+```bash
+sudo dnf install tesseract-langpack-eng tesseract-langpack-ita
+```
+
+The RPM is a direct GitHub Releases asset, not a configured dnf repository.
 
 ## Tarball
 
@@ -76,9 +96,9 @@ The Flathub package is in progress for 0.4. When it is accepted, install it with
 flatpak install flathub io.github.MatteoR23.snip_tux
 ```
 
-Until then, use the Debian package or the tarball. The Flatpak build is
-portal-first; tray, autostart and the clipboard keeper may differ from the
-native package, and the release notes state which limits apply.
+Until then, use the Debian package, the Fedora RPM or the tarball. The Flatpak
+build is portal-first; tray, autostart and the clipboard keeper may differ from
+the native package, and the release notes state which limits apply.
 
 ## From source
 
@@ -128,6 +148,12 @@ sudo apt remove snip-tux
 sudo rm -f /etc/apt/sources.list.d/snip-tux.list \
   /etc/apt/keyrings/snip-tux.gpg
 sudo apt update
+```
+
+Fedora RPM:
+
+```bash
+sudo dnf remove snip-tux
 ```
 
 Tarball install: remove the files listed by `install.sh`, or use the prefix you

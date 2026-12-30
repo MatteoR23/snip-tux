@@ -72,6 +72,18 @@ Verify the key fingerprint
 `gpg --show-keys --with-fingerprint /etc/apt/keyrings/snip-tux.gpg`.
 A direct `.deb` download remains available on GitHub Releases.
 
+### Fedora 42+
+
+```bash
+sudo dnf install ./snip-tux-0.4.3-1.x86_64.rpm
+snip-tux --doctor
+```
+
+The RPM is built in a pinned Fedora 42 container and targets Fedora 42+ (glibc
+2.41, GTK 4.18, libadwaita 1.7). Dependencies are resolved by `dnf`; the English
+and Italian language packs are recommended and can be installed explicitly with
+`sudo dnf install tesseract-langpack-eng tesseract-langpack-ita`.
+
 ### Tarball
 
 ```bash
@@ -83,8 +95,8 @@ sudo ./install.sh              # or: PREFIX=$HOME/.local ./install.sh
 ### Flathub
 
 The Flathub package is in progress for 0.4. Until it is accepted, use the Debian
-package or the tarball. The Flatpak build is portal-first; sandbox limits are
-documented in the release notes.
+package, the Fedora RPM or the tarball. The Flatpak build is portal-first;
+sandbox limits are documented in the release notes.
 
 ### From source
 

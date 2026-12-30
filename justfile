@@ -24,6 +24,10 @@ build:
 deb:
 	./docker/run.sh deb
 
+# Fedora RPM into dist/
+rpm:
+	./docker/run.sh rpm
+
 # release tarball into dist/
 tarball:
 	./docker/run.sh tarball

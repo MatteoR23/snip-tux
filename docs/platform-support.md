@@ -69,9 +69,14 @@ neither X11 nor the portal is available the binary exits 3 with the reason.
   `$XDG_CONFIG_HOME/autostart/snip-tux.desktop`, which runs `snip-tux
   --resident`; the tray menu's "Start at login" toggles the same entry. Without
   it the supervisor starts on demand at the next capture when it is enabled.
-- **OCR needs tessdata**: the `.deb` depends on the tesseract runtime and
-  recommends the English and Italian language packs. `--doctor` reports the
-  tessdata directory and the missing languages.
+- **OCR needs tessdata**: the packages depend on the tesseract runtime; the
+  Debian package recommends `tesseract-ocr-eng` and `tesseract-ocr-ita`, the
+  Fedora RPM recommends `tesseract-langpack-eng` and `tesseract-langpack-ita`.
+  Snip Tux searches Debian (`/usr/share/tesseract-ocr/5/tessdata`), Fedora
+  (`/usr/share/tesseract/tessdata`) and Arch/upstream (`/usr/share/tessdata`)
+  paths; `TESSDATA_PREFIX` and the colon-separated `TESSDATA_CANDIDATES`
+  override discovery. `--doctor` reports the tessdata directory and the missing
+  languages.
 
 ## Minimum versions
 
@@ -80,8 +85,12 @@ neither X11 nor the portal is available the binary exits 3 with the reason.
 - Rust 1.85.1 (source builds)
 - Debian 13 / Ubuntu 25.04+ / Fedora 42+ / current Arch
 
-Artifacts are built in Debian 13 to keep the glibc floor at 2.41. Building on a
-newer distribution would make the `.deb` uninstallable on Debian 13.
+The `.deb` is built in Debian 13 to keep the glibc floor at 2.41. The RPM is
+built in a pinned Fedora 42 container, with the same glibc 2.41 and GTK 4.18 /
+libadwaita 1.7 floor, so it links Fedora's runtime libraries (including
+`libtesseract.so.5.5` instead of Debian's `libtesseract.so.5`). Building on a
+newer distribution would make the artifacts uninstallable on their minimum
+release.
 
 ## Test matrix
 

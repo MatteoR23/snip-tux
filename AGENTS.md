@@ -80,6 +80,7 @@ The wrapper mounts the repository into the published build image:
 - Test: `./docker/run.sh test` (fmt + clippy + tests, headless Xvfb)
 - Build: `./docker/run.sh build`
 - Debian package: `./docker/run.sh deb`
+- Fedora RPM: `./docker/run.sh rpm` (pinned Fedora 42 image)
 - Tarball: `./docker/run.sh tarball`
 - PKGBUILD check: `./docker/run.sh pkgbuild`
 - Shell: `./docker/run.sh shell`

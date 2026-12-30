@@ -14,6 +14,7 @@
 //! message that names the package to install.
 
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
@@ -22,14 +23,16 @@ use image::{ImageFormat, RgbaImage};
 
 use crate::display::Rect;
 
-/// Directories used when `TESSDATA_PREFIX` is unset.
+/// Directories used when `TESSDATA_PREFIX` and `TESSDATA_CANDIDATES` are unset.
 ///
-/// Debian keeps tessdata under a major-version directory; the plain
-/// `/usr/share/tessdata` is what upstream tesseract uses and what Arch and
-/// most source builds provide.
+/// Debian keeps tessdata under a major-version directory; Fedora language
+/// packs use `/usr/share/tesseract/tessdata`; the plain `/usr/share/tessdata`
+/// is what upstream tesseract uses and what Arch and most source builds
+/// provide.
 const TESSDATA_CANDIDATES: &[&str] = &[
     "/usr/share/tesseract-ocr/5/tessdata",
     "/usr/share/tesseract-ocr/4.00/tessdata",
+    "/usr/share/tesseract/tessdata",
     "/usr/share/tessdata",
     "/usr/local/share/tessdata",
 ];
@@ -78,21 +81,44 @@ impl Recognized {
 ///
 /// `TESSDATA_PREFIX` is honoured first, and both shapes are accepted: the
 /// directory itself, and the parent that tesseract older than 4 expected.
+/// `TESSDATA_CANDIDATES` is a colon-separated list of candidate directories
+/// that replaces the compiled defaults when set and non-empty.
 pub fn tessdata_dir() -> Option<PathBuf> {
-    if let Some(prefix) = std::env::var_os("TESSDATA_PREFIX") {
+    let prefix = std::env::var_os("TESSDATA_PREFIX");
+    let candidates = std::env::var_os("TESSDATA_CANDIDATES");
+    tessdata_dir_from(prefix.as_deref(), candidates.as_deref())
+}
+
+fn tessdata_dir_from(prefix: Option<&OsStr>, candidates: Option<&OsStr>) -> Option<PathBuf> {
+    if let Some(prefix) = prefix {
         let prefix = PathBuf::from(prefix);
         if has_traineddata(&prefix) {
             return Some(prefix);
         }
-        if has_traineddata(&prefix.join("tessdata")) {
-            return Some(prefix.join("tessdata"));
+        let nested = prefix.join("tessdata");
+        if has_traineddata(&nested) {
+            return Some(nested);
         }
     }
 
-    TESSDATA_CANDIDATES
-        .iter()
-        .map(PathBuf::from)
+    candidate_paths(candidates)
+        .into_iter()
         .find(|candidate| has_traineddata(candidate))
+}
+
+fn candidate_paths(candidates: Option<&OsStr>) -> Vec<PathBuf> {
+    let configured: Vec<PathBuf> = candidates
+        .map(|value| std::env::split_paths(value).collect::<Vec<_>>())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|path| !path.as_os_str().is_empty())
+        .collect();
+
+    if configured.is_empty() {
+        TESSDATA_CANDIDATES.iter().map(PathBuf::from).collect()
+    } else {
+        configured
+    }
 }
 
 fn has_traineddata(directory: &Path) -> bool {
@@ -155,15 +181,18 @@ pub fn recognize(image: &RgbaImage, language: &str) -> Result<Recognized> {
 
     let language = normalise_language(language);
     let directory = tessdata_dir().context(
-        "tesseract data is missing: install the `tesseract-ocr` package and the \
-         language packs (for example `tesseract-ocr-eng` and `tesseract-ocr-ita`)",
+        "tesseract data is missing: install the tesseract runtime and language \
+         packs (for example `tesseract-ocr-eng` on Debian or \
+         `tesseract-langpack-eng` on Fedora)",
     )?;
 
     let missing = missing_languages(&directory, &language);
     if !missing.is_empty() {
         let packages: Vec<String> = missing
             .iter()
-            .map(|part| format!("tesseract-ocr-{part}"))
+            .map(|part| {
+                format!("`tesseract-ocr-{part}` on Debian or `tesseract-langpack-{part}` on Fedora")
+            })
             .collect();
         bail!(
             "the OCR language `{language}` is not installed in {}: \
@@ -359,6 +388,53 @@ mod tests {
         );
 
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn fedora_tessdata_path_is_a_default_candidate() {
+        assert!(TESSDATA_CANDIDATES.contains(&"/usr/share/tesseract/tessdata"));
+    }
+
+    #[test]
+    fn tessdata_candidates_env_overrides_the_compiled_list() {
+        let empty = scratch_dir("env-empty");
+        let list = std::env::join_paths([PathBuf::new(), empty.clone(), PathBuf::new()])
+            .expect("join candidate paths");
+
+        assert_eq!(candidate_paths(Some(&list)), vec![empty.clone()]);
+        // The configured list replaces the compiled one, even when it finds
+        // nothing; it must not silently fall back to Debian or Fedora paths.
+        assert_eq!(tessdata_dir_from(None, Some(&list)), None);
+
+        std::fs::write(empty.join("eng.traineddata"), b"").unwrap();
+        assert_eq!(tessdata_dir_from(None, Some(&list)), Some(empty.clone()));
+
+        std::fs::remove_dir_all(&empty).ok();
+    }
+
+    #[test]
+    fn an_empty_tessdata_candidates_env_uses_the_compiled_list() {
+        let defaults: Vec<PathBuf> = TESSDATA_CANDIDATES.iter().map(PathBuf::from).collect();
+        assert_eq!(candidate_paths(None), defaults);
+        assert_eq!(candidate_paths(Some(OsStr::new(""))), defaults);
+        assert_eq!(candidate_paths(Some(OsStr::new("::"))), defaults);
+    }
+
+    #[test]
+    fn tessdata_prefix_takes_precedence_over_the_candidates_env() {
+        let prefix = scratch_dir("prefix-wins");
+        let candidate = scratch_dir("candidate-loses");
+        std::fs::write(prefix.join("eng.traineddata"), b"").unwrap();
+        std::fs::write(candidate.join("eng.traineddata"), b"").unwrap();
+        let list = std::env::join_paths([&candidate]).expect("join candidate path");
+
+        assert_eq!(
+            tessdata_dir_from(Some(prefix.as_os_str()), Some(&list)),
+            Some(prefix.clone())
+        );
+
+        std::fs::remove_dir_all(&prefix).ok();
+        std::fs::remove_dir_all(&candidate).ok();
     }
 
     #[test]
