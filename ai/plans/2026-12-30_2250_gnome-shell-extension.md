@@ -4,7 +4,7 @@
 
 - Stato: in corso
 - Avanzamento: 4/5 passi (80%)
-- Ultimo aggiornamento: 2026-12-30 2313
+- Ultimo aggiornamento: 2026-12-30 2314
 - In corso: E5 — verifica reale GNOME, PSS e chiusura
 - Bloccato da: serve la verifica manuale su GNOME Wayland reale multi-monitor e la misura PSS
 - Prossima azione: provare l'estensione su GNOME Wayland reale e misurare il PSS
@@ -256,7 +256,7 @@ Non cambiano:
 - [ ] Piano aggiornato e spostato in `ai/plans/completed/` nel commit di
       chiusura.
 
-## Esito parziale (2026-12-30 2313)
+## Esito parziale (2026-12-30 2314)
 
 - **E1 — fatto.** Estensione in
   `data/gnome-shell/snip-tux@matteor23.github.io/` con servizio D-Bus di
@@ -293,9 +293,11 @@ Non cambiano:
   `gnome_extension: ready (version 1, path gnome-extension)`. Il primo test
   reale ha rivelato che `BeginAsync` usava `params.deepUnpack()` mentre GJS
   passa già l’array dei parametri: l’errore faceva ricadere Snip Tux
-  silenziosamente sull’opzione 2. Corretto in `beginPid()` con test JS,
-  estensione ricaricata con disable/enable senza logout e RPM ricompilato e
-  reinstallato. Restano da verificare l’overlay proprio dopo il fix,
+  silenziosamente sull’opzione 2. Corretto in `beginPid()` con test JS, RPM
+  ricompilato/reinstallato e file installato aggiornato. Su GNOME Shell 51
+  `disable/enable` riattiva l’estensione ma non ricarica il modulo ESM dalla
+  cache e `ReloadExtension` non è implementato: il fix diventa operativo solo
+  al prossimo login. Restano da verificare l’overlay proprio dopo il login,
   cross-monitor, DPI/rotazione, fallback disabilitando l’estensione e PSS. Non
   dichiaro verificato ciò che non è stato provato in sessione GNOME reale.
 
