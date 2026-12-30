@@ -5,14 +5,14 @@
 | Environment | Capture | Overlay | Window mode | Status |
 |---|---|---|---|---|
 | X11: XFCE, KDE X11, i3, GNOME Xorg, ... | `XGetImage` + XShm | full-desktop canvas | EWMH | supported since 0.1 |
-| GNOME Wayland | optional GNOME Shell extension freeze, else portal (`interactive: true`) | Snip Tux overlay with extension, else GNOME native UI | Snip Tux with extension, else GNOME UI | 0.5.0 beta* |
-| KDE Plasma 6 Wayland | portal screenshot (KWin backend) | layer-shell per output | rectangle only | 0.5.0 beta* |
-| wlroots: sway, Hyprland, labwc, river, wayfire; niri | portal screenshot | layer-shell where supported, else fullscreen | rectangle only | 0.5.0 beta* |
+| GNOME Wayland | optional GNOME Shell extension freeze, else portal (`interactive: true`) | Snip Tux overlay with extension, else GNOME native UI | Snip Tux with extension, else GNOME UI | 0.6.0 beta* |
+| KDE Plasma 6 Wayland | portal screenshot (KWin backend) | layer-shell per output | rectangle only | 0.6.0 beta* |
+| wlroots: sway, Hyprland, labwc, river, wayfire; niri | portal screenshot | layer-shell where supported, else fullscreen | rectangle only | 0.6.0 beta* |
 | Flatpak on KDE / wlroots | portal screenshot | layer-shell / fullscreen | not available (sandbox) | in progress |
 | Other Wayland | portal screenshot | fullscreen | rectangle only | degraded |
 | GNOME Xorg | `XGetImage` | full-desktop canvas | EWMH | works via the X11 backend |
 
-* **Wayland is a public beta in 0.5.0 and still needs testing; it may contain
+* **Wayland is a public beta in 0.6.0 and still needs testing; it may contain
 bugs.** The container harnesses exercise the code paths; the GNOME extension is
 also verified on Fedora 45 / GNOME Shell 51.2 with two monitors. The rest of
 the real-session matrix — other GNOME versions, 2x, rotation, other desktops —
