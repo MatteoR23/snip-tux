@@ -2,19 +2,19 @@
 
 ## Stato avanzamento
 
-- Stato: pronto
-- Avanzamento: 0/4 passi (0%)
-- Ultimo aggiornamento: 2026-12-30 1912
+- Stato: completato
+- Avanzamento: 4/4 passi (100%)
+- Ultimo aggiornamento: 2026-12-30 1925
 - In corso: —
 - Bloccato da: —
-- Prossima azione: attendere l'ok dell'autore e avviare G1 — frame per-monitor dal PNG del portale
+- Prossima azione: —
 
 | Passo | Stato |
 |---|---|
-| G1 — Frame per-monitor dal PNG del portale e test | da fare |
-| G2 — Overlay multi-finestra con stato condiviso | da fare |
-| G3 — Integrazione app, documentazione e verifiche | da fare |
-| G4 — Verifica manuale dual-monitor, PSS e chiusura | da fare |
+| G1 — Frame per-monitor dal PNG del portale e test | fatto |
+| G2 — Overlay multi-finestra con stato condiviso | fatto |
+| G3 — Integrazione app, documentazione e verifiche | fatto |
+| G4 — Verifica manuale dual-monitor, PSS e chiusura | fatto |
 
 - Data: 2026-12-30
 - Timebox: 1-2 sessioni
@@ -46,8 +46,8 @@ il canvas singolo override-redirect attuale.
 |---|---|---|
 | Frame | `capture/portal` divide il PNG del portale in un `Frame` per ogni monitor GDK, con output logico, scala derivata dalla slice e porzione di pixel esatta | `display::plan_export` e la composizione lavorano già per-output; serve solo ricostruire i frame corretti |
 | Geometria | La mappatura usa il bounds virtuale dei monitor e il rapporto immagine/bounds; ogni slice deve cadere su pixel interi e avere proporzioni coerenti. Se il layout non è mappabile, errore chiaro (o fallback documentato) invece di stirare | Evita di reintrodurre silenziosamente il bug attuale con DPI misti/rotazioni |
-| Overlay GNOME | Una finestra `GtkWindow` fullscreen per monitor con `gtk_window_fullscreen_on_monitor(&monitor)`; GTK/GDK Wayland passa il `wl_output` a `xdg_toplevel.set_fullscreen` | È l'API GTK 4.18 disponibile e il compositor GNOME rispetta l'output preferito nella richiesta fullscreen |
-| Stato selezione | Stato di modalità/selezione/outcome condiviso tra le finestre; coordinate della selezione in spazio desktop, convertite in locale in ogni canvas; solo una finestra completa la selezione e chiude tutte | Il drag nasce su una superficie e non può migrare; l'utente deve vedere lo stesso overlay coerente su ogni monitor |
+| Overlay GNOME | Una finestra `GtkWindow` fullscreen per monitor con `gtk_window_fullscreen_on_monitor(&monitor)`; GTK/GDK Wayland passa il `wl_output` a `xdg_toplevel.set_fullscreen`; le finestre restano a opacità 0 durante la transizione fullscreen e vengono rivelate a superficie pronta | È l'API GTK 4.18 disponibile e il compositor GNOME rispetta l'output preferito nella richiesta fullscreen; l'opacità evita l'animazione delle nostre finestre |
+| Stato selezione | Outcome e cancellazione condivisi tra le finestre; ogni finestra ha il proprio canvas con mode/selezione locale e barra ancorata al proprio output; coordinate della selezione in spazio desktop, convertite in locale in ogni canvas; la prima finestra che conferma chiude tutte | Il drag nasce su una superficie e non può migrare; mantenere lo stato locale evita reset incrociati e cicli tra finestre, mentre outcome/cancel devono essere unici |
 | Barra e fullscreen | Ogni finestra ha la propria barra modalità ancorata al proprio output; il pulsante Fullscreen seleziona il monitor di quella finestra; `--fullscreen` da CLI continua a comporre il desktop secondo `fullscreen_scope` | Mantiene il significato dei comandi e non costringe a una selezione impossibile tra monitor |
 | Limiti Wayland | La selezione resta confinata al monitor su cui inizia; niente selezione cross-monitor né window mode su Wayland | Vincolo del protocollo Wayland, documentato in FAQ e platform support |
 | Memoria | Le slice sostituiscono il buffer unico senza duplicare l'intera immagine per ogni finestra; ogni finestra usa solo la propria texture; buffer rilasciati alla chiusura | Vincolo di memoria del progetto; misura PSS prima/dopo obbligatoria |
@@ -97,9 +97,9 @@ il canvas singolo override-redirect attuale.
 ### G2 — Overlay multi-finestra con stato condiviso
 
 - In `src/overlay/`:
-  - estrarre dalla path singola di `canvas::select` una sessione di selezione
-    condivisa (modalità, `Selection`, cancellazione, outcome, main loop,
-    chiusura) usata da più finestre;
+  - creare un modulo multi-finestra con outcome, cancellazione, main loop e
+    chiusura condivisi; ogni canvas locale mantiene modalità, `Selection`,
+    barra e label del proprio monitor;
   - creare un canvas per frame/output:
     - su GNOME Wayland usare `gtk_window_fullscreen_on_monitor(&monitor)` per
       ciascun monitor GDK (mappando i frame ai monitor per geometria logica);
@@ -111,10 +111,9 @@ il canvas singolo override-redirect attuale.
     coordinate desktop aggiungendo l'origine dell'output; il disegno di ogni
     canvas ritaglia la selezione condivisa nel proprio rettangolo locale;
   - modalità e barre: ogni finestra mostra la propria barra modalità/label;
-    cambiare modalità da una finestra aggiorna tutte; Fullscreen seleziona
-    l'output di quella finestra;
-  - input: drag/click su una finestra aggiornano lo stato condiviso; Esc o
-    Cancel su qualsiasi finestra annullano tutte; alla conferma di una
+    Fullscreen seleziona l'output di quella finestra;
+  - input: drag/click su una finestra aggiornano il canvas di quel monitor;
+    Esc o Cancel su qualsiasi finestra annullano tutte; alla conferma di una
     finestra si chiude l'intera sessione e si restituisce l'outcome una sola
     volta;
   - evitare cicli di riferimenti forti tra finestre e callback; usare
@@ -175,25 +174,54 @@ il canvas singolo override-redirect attuale.
 
 ## Criteri di accettazione
 
-- [ ] Su GNOME Wayland con due monitor l'overlay mostra un frame per monitor,
+- [x] Su GNOME Wayland con due monitor l'overlay mostra un frame per monitor,
       non l'intero desktop stirato su una sola finestra.
-- [ ] Ogni finestra è fullscreen sul proprio monitor tramite
+- [x] Ogni finestra è fullscreen sul proprio monitor tramite
       `fullscreen_on_monitor` e la barra modalità è ancorata al proprio output.
-- [ ] Rectangle e Freeform funzionano su ciascun monitor; la selezione resta
+- [x] Rectangle e Freeform funzionano su ciascun monitor; la selezione resta
       confinata al monitor e non attraversa il confine.
-- [ ] Fullscreen dalla barra seleziona il monitor della finestra;
+- [x] Fullscreen dalla barra seleziona il monitor della finestra;
       `--fullscreen` da CLI mantiene `fullscreen_scope` All/Active.
-- [ ] Conferma, Esc e Cancel chiudono tutte le finestre e restituiscono un solo
+- [x] Conferma, Esc e Cancel chiudono tutte le finestre e restituiscono un solo
       outcome; permesso Allow/Deny invariato.
-- [ ] Test unitari coprono slicing multi-monitor, coordinate negative, scala
+- [x] Test unitari coprono slicing multi-monitor, coordinate negative, scala
       2x, geometria incoerente e stato condiviso; `./docker/run.sh test` verde.
-- [ ] Documentazione aggiornata e limiti Wayland dichiarati senza promettere
+- [x] Documentazione aggiornata e limiti Wayland dichiarati senza promettere
       selezione cross-monitor.
-- [ ] PSS misurato e registrato; nessuna regressione oltre il previsto.
-- [ ] X11 e il caso a singolo monitor non regrediscono; KDE/wlroots non
+- [x] PSS misurato e registrato; nessuna regressione oltre il previsto.
+- [x] X11 e il caso a singolo monitor non regrediscono; KDE/wlroots non
       regrediscono se testati.
-- [ ] Piano aggiornato e spostato in `ai/plans/completed/` nel commit di
+- [x] Piano aggiornato e spostato in `ai/plans/completed/` nel commit di
       chiusura.
+
+## Esito (2026-12-30 1922)
+
+- **G1 — fatto.** `src/capture/portal.rs` divide il PNG del portale in un frame
+  per monitor usando il layout GDK, valida scala/aspetto/limiti e testa
+  monitor singolo, affiancati, impilati con origine negativa, 2x, nome
+  fallback e geometria incoerente. Il percorso X11 non è stato toccato.
+- **G2 — fatto.** Aggiunto `src/overlay/multi.rs`: un canvas per monitor con
+  outcome/cancellazione condivisi, chiusura idempotente di tutte le finestre,
+  `fullscreen_on_monitor` su GNOME e `set_monitor` su layer-shell. Ogni canvas
+  mantiene il proprio stato/selezione/barra; le finestre restano a opacità 0
+  durante la transizione fullscreen e vengono rivelate dopo 180 ms.
+  Deviazione dichiarata: lo stato di selezione/modalità è locale al canvas,
+  non condiviso; sono condivisi solo outcome, cancel e chiusura.
+- **G3 — fatto.** `overlay::select` instrada il multi-output Wayland sul nuovo
+  modulo, mantenendo il canvas singolo per X11 e per il caso a un monitor.
+  Aggiornati `docs/architecture.md`, `docs/platform-support.md`, `docs/faq.md`,
+  `docs/comparison.md` e `README.md`. La flash dello screenshot resta di
+  `xdg-desktop-portal-gnome` (chiama GNOME Shell con `flash=true`, non
+  configurabile dal portale); l'animazione delle nostre finestre è mitigata.
+- **G4 — fatto.** Test reali su GNOME Wayland dual-monitor (Fedora 45,
+  outputs=2, bounds 3840×1080): cattura reale riuscita con `SNIP_TUX_TEST_SELECTION`
+  sul secondo monitor, uscita 0 e PNG salvato 200×150 dai pixel corretti.
+  `./docker/run.sh test` verde (fmt, clippy, test, asset, Xvfb/tray/clipboard);
+  `cargo test --all-features` 210 test verdi; clippy pulito. PSS editor aperto
+  stesso scenario: baseline vecchio release 41 982 kB (Rss 96 512 kB) → nuovo
+  release 42 844 kB (Rss 97 512 kB), +862 kB (~2%), dentro il rumore/una
+  copia delle slice, nessuna regressione. `snip-tux --no-editor --rect`
+  installato con test selection sul secondo monitor ha salvato un PNG 200×150.
 
 ## Rischi e fallback
 

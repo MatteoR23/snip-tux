@@ -20,23 +20,28 @@ Pixel acquisition, overlay rendering, and window geometry are independent:
 | Component | Responsibility | Implementations |
 |---|---|---|
 | `PixelSource` | produce per-output frames | X11 (XShm), wlroots screencopy, ext-image-copy-capture, KWin `ScreenShot2`, portal |
-| `OverlayHost` | draw the frozen desktop and selection UI | X11 full-desktop canvas, layer-shell surface per output |
+| `OverlayHost` | draw the frozen desktop and selection UI | X11 full-desktop canvas, one fullscreen or layer-shell surface per output on Wayland |
 | `WindowProvider` | window geometries for window mode | EWMH, sway IPC, Hyprland IPC, niri IPC, KWin `queryWindowInfo` |
 
 Runtime selection order:
 
 1. X11 session: X11 pixel source + X11 canvas overlay + EWMH windows.
-2. KDE Wayland (unsandboxed): KWin `ScreenShot2` + layer-shell + KWin window pick.
-3. wlroots/niri Wayland: screencopy + layer-shell + compositor IPC where available.
+2. KDE Wayland (unsandboxed): portal or KWin pixels + layer-shell per output + KWin window pick.
+3. wlroots/niri Wayland: portal screencopy pixels + layer-shell per output + compositor IPC where available.
 4. Other Wayland / Flatpak: portal pixels + layer-shell overlay if available;
    otherwise fullscreen capture into the editor (no rectangle overlay).
-5. GNOME Wayland: unsupported, detected and rejected with exit code 3.
+5. GNOME Wayland: portal screenshot split per output + one fullscreen toplevel
+   per monitor (`fullscreen_on_monitor`) with the selection confined to the
+   output where it starts.
 
 ## Coordinate model
 
 - The overlay and selection state live in **logical** coordinates.
 - Each output contributes a frame at its native **physical** resolution.
 - `Output` records logical rect, scale, transform, connector name, and primary flag.
+- On Wayland the portal returns one PNG for the whole desktop; Snip Tux maps the
+  GDK monitor layout onto it and slices one frame per monitor. A layout that
+  cannot be mapped is rejected instead of being stretched.
 - A selection is normalized before use (any drag direction, clamped to the layout).
 - Within one output: export native pixels, 1:1.
 - Multi-output, same scale: stitch at native resolution.
@@ -175,9 +180,12 @@ editor closes, so image buffers and GTK/GL state are not kept between captures.
   Wayland check comes first. An X11 session uses `XShm` as before. When neither
   is available the binary exits 3 with the reason.
 - Overlay: the same `overlay::canvas` runs on three hosts: the virtual-desktop
-  X11 window, a fullscreen `xdg_toplevel` (GNOME), and a `gtk4-layer-shell`
-  overlay surface (KDE). The selection is confined to one output: a Wayland
-  surface cannot receive a drag that leaves it.
+  X11 window, a fullscreen `xdg_toplevel` per monitor on GNOME
+  (`gtk_window_fullscreen_on_monitor`), and a `gtk4-layer-shell` surface per
+  output on KDE/wlroots (`set_monitor`). On Wayland each monitor gets its own
+  canvas; a drag stays on the surface where it starts, which is why the
+  selection cannot cross the monitor boundary. The portal permission dialog and
+  GNOME's own screenshot flash are handled by GNOME, not by the overlay.
 - Window mode is unavailable on Wayland: there is no portable window
   enumeration and the portal does not expose the target window. The rectangle
   still frames a window by hand.

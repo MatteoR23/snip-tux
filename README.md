@@ -35,7 +35,7 @@ tray do not pull in a browser engine or a second GUI toolkit.
 ## Features
 
 - Rectangle, window, fullscreen and freeform capture on X11.
-- Wayland through the desktop portal: fullscreen overlay on GNOME,
+- Wayland through the desktop portal: per-monitor fullscreen overlay on GNOME,
   `gtk4-layer-shell` on KDE and other compositors that expose it.
 - Multi-monitor virtual desktop, including mixed DPI and rotated outputs.
 - Capture delay (3 / 5 / 10 seconds).
@@ -138,7 +138,7 @@ autostart entry.
 | Environment | Status |
 |---|---|
 | X11 (XFCE, KDE X11, i3, GNOME Xorg, ...) | Supported |
-| GNOME Wayland | Supported (0.4 beta): portal + fullscreen overlay |
+| GNOME Wayland | Supported (0.4 beta): portal + per-monitor fullscreen overlay |
 | KDE Plasma 6 Wayland | Supported (0.4 beta): portal + layer-shell |
 | wlroots / niri (sway, Hyprland, labwc, river, wayfire) | Layer-shell where supported, else fullscreen overlay |
 | Other Wayland without layer-shell | Degraded: fullscreen overlay + editor crop |

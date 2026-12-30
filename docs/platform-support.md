@@ -20,13 +20,15 @@ rotation — is verified by users in the field. Report what breaks.
 ## Why the portal, not a Shell extension
 
 On GNOME Wayland a third-party application cannot read the framebuffer. The
-Screenshot portal returns a frozen PNG of the desktop, and the selection canvas
-is our own fullscreen toplevel over that frozen image; no Shell extension is
-needed and nothing is drawn above a live desktop. KDE uses the same portal and
-a layer-shell surface, so the selection sits above panels and windows.
+Screenshot portal returns a frozen PNG of the desktop; Snip Tux slices it into
+one frame per monitor and puts a fullscreen selection toplevel on each monitor
+with `fullscreen_on_monitor`. No Shell extension is needed and nothing is drawn
+above a live desktop. KDE uses the same portal and a layer-shell surface, so
+the selection sits above panels and windows.
 
-The limits are real: the portal can show a permission dialog on the first
-capture; a fullscreen toplevel covers one output; and window mode needs a
+The limits are real: the portal can show a permission dialog and GNOME's
+screenshot flash on a capture; a Wayland toplevel covers one output; a drag
+cannot cross the boundary between two surfaces; and window mode needs a
 portable window enumeration that neither GNOME nor the portal exposes. When
 neither X11 nor the portal is available the binary exits 3 with the reason.
 
@@ -63,8 +65,12 @@ neither X11 nor the portal is available the binary exits 3 with the reason.
 - **Window mode on Wayland**: unavailable; there is no portable window
   enumeration and the portal does not expose the target window. The rectangle
   frames the window by hand.
-- **Multi-monitor on Wayland**: each output has its own overlay surface, and a
-  selection is confined to the output where it starts.
+- **Multi-monitor on Wayland**: each output has its own overlay surface and
+  its own frozen frame, and a selection is confined to the output where it
+  starts. GNOME uses one fullscreen toplevel per monitor
+  (`fullscreen_on_monitor`); KDE/wlroots use one layer-shell surface per output.
+  Selecting across two monitors is not possible without a GNOME Shell extension
+  or delegating the selection to GNOME's own screenshot UI.
 - **Autostart**: answering "keep in background" writes
   `$XDG_CONFIG_HOME/autostart/snip-tux.desktop`, which runs `snip-tux
   --resident`; the tray menu's "Start at login" toggles the same entry. Without

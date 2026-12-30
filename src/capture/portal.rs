@@ -6,13 +6,14 @@
 //! `org.freedesktop.portal.Screenshot` renders the whole desktop to a
 //! temporary PNG and answers with its URI.
 //!
-//! The portal always returns one image for the entire desktop, so this source
-//! builds a single pseudo-output that covers every monitor. The logical layout
-//! comes from GDK, the scale does not: the portal delivers upright physical
-//! pixels, so the scale is derived from the image itself and only the
-//! plausible range is accepted. Mixed-DPI layouts therefore keep working as
-//! long as the compositor renders them at a single factor, which is what
-//! Mutter does.
+//! The portal always returns one image for the entire desktop. The logical
+//! layout comes from GDK; this source maps that layout onto the image and cuts
+//! one frame per monitor, so the overlay can show each monitor at the right
+//! size. The portal delivers upright physical pixels, so the scale is derived
+//! from the image itself and only the plausible range is accepted. Mixed-DPI
+//! layouts therefore keep working as long as the compositor renders them at a
+//! single factor, which is what Mutter does; a layout that cannot be mapped is
+//! rejected instead of being stretched.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -54,99 +55,130 @@ const MAX_SCALE: f64 = 4.0;
 
 /// One monitor as the display server reports it.
 ///
-/// GDK has no primary flag since GTK 4, so [`pseudo_output`] derives it from
-/// the geometry instead of carrying it here.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// GDK has no primary flag since GTK 4, so primary is derived from geometry:
+/// the monitor containing the origin, or the first one.
+#[derive(Debug, Clone, PartialEq)]
 pub struct MonitorInfo {
+    pub name: String,
     /// Position and size in logical coordinates, after rotation.
     pub logical: Rect,
     /// Device pixels per logical pixel.
     pub scale: f64,
 }
 
-/// The single output that covers the desktop the portal captured.
+/// Decode the portal PNG and split it into one frame per monitor.
 ///
-/// Returns `None` when no monitor has an area, so callers cannot build an
-/// empty frame. The scale is only a starting point: [`fit_output`] replaces it
-/// with the one implied by the image.
-pub fn pseudo_output(monitors: &[MonitorInfo]) -> Option<Output> {
-    let mut visible = monitors
+/// The portal returns the whole desktop as one image. The image factor is
+/// derived from the virtual bounds; every monitor slice must land on integral
+/// pixels and stay within the image. A layout that does not match the image is
+/// rejected instead of being stretched over a single monitor.
+pub fn frames_from_png(png: &[u8], monitors: &[MonitorInfo]) -> Result<Vec<Frame>> {
+    let visible: Vec<&MonitorInfo> = monitors
         .iter()
-        .filter(|monitor| !monitor.logical.is_empty());
-    let first = visible.next()?;
-    let bounds = visible.fold(first.logical, |bounds, monitor| {
+        .filter(|monitor| !monitor.logical.is_empty())
+        .collect();
+    if visible.is_empty() {
+        bail!("the screenshot portal reported no usable monitors");
+    }
+
+    let bounds = visible.iter().fold(visible[0].logical, |bounds, monitor| {
         bounds.union(&monitor.logical)
     });
-
-    // The monitor that owns the origin is the one the shell treats as primary,
-    // and it is the best stand-in for the scale of a single image.
-    let primary = monitors
-        .iter()
-        .find(|monitor| monitor.logical.contains((0, 0)))
-        .unwrap_or(first);
-
-    Some(Output {
-        name: "portal".to_owned(),
-        logical: bounds,
-        scale: primary.scale,
-        transform: Transform::Normal,
-        primary: true,
-    })
-}
-
-/// Set the output scale from the size of the image the portal returned.
-///
-/// The horizontal ratio wins because the image width is the number the portal
-/// is least likely to round; the height is then checked against it, so a
-/// rotated or half-captured desktop is rejected instead of silently squashed.
-pub fn fit_output(mut output: Output, image: (u32, u32)) -> Result<Output> {
-    let (width, height) = image;
-    if width == 0 || height == 0 {
-        bail!("the screenshot portal returned an empty image");
-    }
-
-    let logical_width = f64::from(output.logical.width.max(1));
-    let scale = f64::from(width) / logical_width;
-
-    if !(MIN_SCALE..=MAX_SCALE).contains(&scale) {
-        bail!(
-            "the screenshot portal returned an image {width}px wide for a {logical_width}px \
-             logical desktop: a scale of {scale:.3}, outside {MIN_SCALE}..={MAX_SCALE}"
-        );
-    }
-
-    let expected_height = (f64::from(output.logical.height) * scale).round() as u32;
-    if height.abs_diff(expected_height) > 1 {
-        bail!(
-            "the screenshot portal returned {width}x{height} for a {}x{} logical desktop: \
-             {width}px implies a height of {expected_height}px at {scale:.3}x",
-            output.logical.width,
-            output.logical.height
-        );
-    }
-
-    output.scale = scale;
-    Ok(output)
-}
-
-/// Decode the portal PNG into a frame for `output`.
-///
-/// The frame keeps the image dimensions, which can differ from
-/// [`Output::raw_size`] by a rounding pixel; composition crops and resamples
-/// per output, so that difference is harmless.
-pub fn frame_from_png(png: &[u8], output: Output) -> Result<Frame> {
     let image = image::load_from_memory_with_format(png, image::ImageFormat::Png)
         .context("decoding the screenshot PNG")?
         .to_rgba8();
     let (width, height) = image.dimensions();
-    let output = fit_output(output, (width, height))?;
+    if width == 0 || height == 0 {
+        bail!("the screenshot portal returned an empty image");
+    }
 
-    Ok(Frame {
-        output,
-        width,
-        height,
-        rgba: image.into_raw(),
-    })
+    let logical_width = f64::from(bounds.width.max(1));
+    let logical_height = f64::from(bounds.height.max(1));
+    let scale_x = f64::from(width) / logical_width;
+    let scale_y = f64::from(height) / logical_height;
+
+    if !(MIN_SCALE..=MAX_SCALE).contains(&scale_x) || !(MIN_SCALE..=MAX_SCALE).contains(&scale_y) {
+        bail!(
+            "the screenshot portal returned an image {width}x{height} for a {}x{} logical \
+             desktop: a scale of {scale_x:.3}x / {scale_y:.3}x, outside \
+             {MIN_SCALE}..={MAX_SCALE}",
+            bounds.width,
+            bounds.height
+        );
+    }
+
+    let expected_height = (logical_height * scale_x).round() as u32;
+    if height.abs_diff(expected_height) > 1 {
+        bail!(
+            "the screenshot portal returned {width}x{height} for a {}x{} logical desktop: \
+             {width}px implies a height of {expected_height}px at {scale_x:.3}x",
+            bounds.width,
+            bounds.height
+        );
+    }
+
+    let primary_index = visible
+        .iter()
+        .position(|monitor| monitor.logical.contains((0, 0)))
+        .unwrap_or(0);
+    let raw = image.as_raw();
+    let mut frames = Vec::with_capacity(visible.len());
+
+    for (index, monitor) in visible.iter().enumerate() {
+        let left = i64::from(monitor.logical.x) - i64::from(bounds.x);
+        let top = i64::from(monitor.logical.y) - i64::from(bounds.y);
+        let right = (monitor.logical.right() - i64::from(bounds.x)) as f64;
+        let bottom = (monitor.logical.bottom() - i64::from(bounds.y)) as f64;
+
+        let px0 = (left as f64 * scale_x).round() as i64;
+        let py0 = (top as f64 * scale_y).round() as i64;
+        let px1 = (right * scale_x).round() as i64;
+        let py1 = (bottom * scale_y).round() as i64;
+
+        if px0 < 0
+            || py0 < 0
+            || px1 <= px0
+            || py1 <= py0
+            || px1 > i64::from(width)
+            || py1 > i64::from(height)
+        {
+            bail!(
+                "the screenshot portal image {width}x{height} does not match the monitor \
+                 layout: {:?} maps to ({px0},{py0})..({px1},{py1})",
+                monitor.logical
+            );
+        }
+
+        let slice_width = (px1 - px0) as u32;
+        let slice_height = (py1 - py0) as u32;
+        let row_bytes = slice_width as usize * 4;
+        let mut rgba = Vec::with_capacity(row_bytes * slice_height as usize);
+        for y in py0..py1 {
+            let start = ((y as usize * width as usize) + px0 as usize) * 4;
+            rgba.extend_from_slice(&raw[start..start + row_bytes]);
+        }
+
+        let output_scale = f64::from(slice_width) / f64::from(monitor.logical.width.max(1));
+        let name = if monitor.name.trim().is_empty() {
+            format!("portal-{}", index + 1)
+        } else {
+            monitor.name.clone()
+        };
+        frames.push(Frame {
+            output: Output {
+                name,
+                logical: monitor.logical,
+                scale: output_scale,
+                transform: Transform::Normal,
+                primary: index == primary_index,
+            },
+            width: slice_width,
+            height: slice_height,
+            rgba,
+        });
+    }
+
+    Ok(frames)
 }
 
 /// Extract the image URI from a `Response` signal payload.
@@ -423,9 +455,8 @@ impl PixelSource for PortalSource {
         let uri = self.request()?;
         let png = read_uri(&uri)?;
         let monitors = display_monitors().context("no GDK display to describe the monitors")?;
-        let output = pseudo_output(&monitors).context("no monitors to capture")?;
 
-        Ok(vec![frame_from_png(&png, output)?])
+        frames_from_png(&png, &monitors)
     }
 }
 
@@ -589,7 +620,13 @@ fn display_monitors() -> Option<Vec<MonitorInfo>> {
         }
 
         let geometry = monitor.geometry();
+        let name = monitor
+            .connector()
+            .map(|connector| connector.to_string())
+            .filter(|connector| !connector.trim().is_empty())
+            .unwrap_or_else(|| format!("portal-{}", monitors.len() + 1));
         monitors.push(MonitorInfo {
+            name,
             logical: Rect::new(
                 geometry.x(),
                 geometry.y(),
@@ -612,19 +649,38 @@ mod tests {
     use super::*;
 
     fn monitor(x: i32, y: i32, width: u32, height: u32, scale: f64) -> MonitorInfo {
+        named_monitor(&format!("monitor-{x}-{y}"), x, y, width, height, scale)
+    }
+
+    fn named_monitor(
+        name: &str,
+        x: i32,
+        y: i32,
+        width: u32,
+        height: u32,
+        scale: f64,
+    ) -> MonitorInfo {
         MonitorInfo {
+            name: name.to_owned(),
             logical: Rect::new(x, y, width, height),
             scale,
         }
     }
 
-    fn png(width: u32, height: u32) -> Vec<u8> {
-        let image = image::RgbaImage::from_pixel(width, height, image::Rgba([255, 0, 0, 255]));
+    fn encode_png(image: &image::RgbaImage) -> Vec<u8> {
         let mut bytes = std::io::Cursor::new(Vec::new());
-        image::DynamicImage::ImageRgba8(image)
+        image::DynamicImage::ImageRgba8(image.clone())
             .write_to(&mut bytes, image::ImageFormat::Png)
             .expect("encode png");
         bytes.into_inner()
+    }
+
+    fn png(width: u32, height: u32) -> Vec<u8> {
+        encode_png(&image::RgbaImage::from_pixel(
+            width,
+            height,
+            image::Rgba([255, 0, 0, 255]),
+        ))
     }
 
     fn response(code: u32, uri: Option<&str>) -> glib::Variant {
@@ -637,74 +693,139 @@ mod tests {
     }
 
     #[test]
-    fn one_monitor_becomes_one_output() {
-        let output = pseudo_output(&[monitor(0, 0, 1600, 1000, 1.0)]).expect("output");
+    fn one_monitor_becomes_one_frame_with_its_pixels() {
+        let frames = frames_from_png(&png(4, 2), &[monitor(0, 0, 4, 2, 1.0)]).expect("frames");
 
-        assert_eq!(output.logical, Rect::new(0, 0, 1600, 1000));
-        assert_eq!(output.scale, 1.0);
-        assert_eq!(output.transform, Transform::Normal);
-        assert!(output.primary);
-    }
-
-    #[test]
-    fn a_2x_monitor_keeps_its_device_size() {
-        let output = pseudo_output(&[monitor(0, 0, 1920, 1080, 2.0)]).expect("output");
-
-        assert_eq!(output.upright_size(), (3840, 2160));
-    }
-
-    #[test]
-    fn negative_offsets_and_mixed_scales_cover_the_whole_desktop() {
-        let output = pseudo_output(&[
-            monitor(0, 0, 1920, 1080, 1.0),
-            monitor(-1280, 0, 1280, 1024, 1.5),
-        ])
-        .expect("output");
-
-        assert_eq!(output.logical, Rect::new(-1280, 0, 3200, 1080));
-        assert_eq!(
-            output.scale, 1.0,
-            "the monitor at the origin drives the scale"
-        );
-    }
-
-    #[test]
-    fn no_usable_monitor_means_no_output() {
-        assert!(pseudo_output(&[]).is_none());
-        assert!(pseudo_output(&[monitor(0, 0, 0, 0, 1.0)]).is_none());
-    }
-
-    #[test]
-    fn a_matching_image_confirms_a_1x_scale() {
-        let output = pseudo_output(&[monitor(0, 0, 1600, 1000, 1.0)]).expect("output");
-        let fitted = fit_output(output, (1600, 1000)).expect("fit");
-
-        assert_eq!(fitted.scale, 1.0);
+        assert_eq!(frames.len(), 1);
+        let frame = &frames[0];
+        assert_eq!(frame.output.logical, Rect::new(0, 0, 4, 2));
+        assert_eq!(frame.output.scale, 1.0);
+        assert_eq!(frame.output.transform, Transform::Normal);
+        assert!(frame.output.primary);
+        assert_eq!((frame.width, frame.height), (4, 2));
+        assert_eq!(frame.rgba.len(), 4 * 2 * 4);
+        assert_eq!(&frame.rgba[0..4], &[255, 0, 0, 255]);
     }
 
     #[test]
     fn a_2x_image_sets_a_2x_scale_even_if_gdk_reported_1x() {
-        let output = pseudo_output(&[monitor(0, 0, 1600, 1000, 1.0)]).expect("output");
-        let fitted = fit_output(output, (3200, 2000)).expect("fit");
+        let frames =
+            frames_from_png(&png(3200, 2000), &[monitor(0, 0, 1600, 1000, 1.0)]).expect("frames");
 
-        assert_eq!(fitted.scale, 2.0);
-        assert_eq!(fitted.upright_size(), (3200, 2000));
+        assert_eq!(frames[0].output.scale, 2.0);
+        assert_eq!(frames[0].output.upright_size(), (3200, 2000));
+    }
+
+    #[test]
+    fn two_side_by_side_monitors_get_exact_slices() {
+        let mut image = image::RgbaImage::new(4, 2);
+        for y in 0..2 {
+            for x in 0..4 {
+                let color = if x < 2 {
+                    [255, 0, 0, 255]
+                } else {
+                    [0, 0, 255, 255]
+                };
+                image.put_pixel(x, y, image::Rgba(color));
+            }
+        }
+        let monitors = [
+            named_monitor("DP-1", 0, 0, 2, 2, 1.0),
+            named_monitor("DP-2", 2, 0, 2, 2, 1.0),
+        ];
+        let frames = frames_from_png(&encode_png(&image), &monitors).expect("frames");
+
+        assert_eq!(frames.len(), 2);
+        assert_eq!(frames[0].output.name, "DP-1");
+        assert_eq!(frames[0].output.logical, Rect::new(0, 0, 2, 2));
+        assert!(frames[0].output.primary);
+        assert_eq!((frames[0].width, frames[0].height), (2, 2));
+        assert_eq!(&frames[0].rgba[0..4], &[255, 0, 0, 255]);
+
+        assert_eq!(frames[1].output.name, "DP-2");
+        assert_eq!(frames[1].output.logical, Rect::new(2, 0, 2, 2));
+        assert!(!frames[1].output.primary);
+        assert_eq!((frames[1].width, frames[1].height), (2, 2));
+        assert_eq!(&frames[1].rgba[0..4], &[0, 0, 255, 255]);
+    }
+
+    #[test]
+    fn vertical_stack_with_negative_origin_slices_exact_pixels() {
+        let mut image = image::RgbaImage::new(4, 3);
+        for y in 0..3 {
+            for x in 0..4 {
+                image.put_pixel(x, y, image::Rgba([(x * 40) as u8, (y * 80) as u8, 7, 255]));
+            }
+        }
+        let monitors = [
+            named_monitor("left", -2, -1, 2, 1, 1.0),
+            named_monitor("main", 0, 0, 2, 2, 1.0),
+        ];
+        let frames = frames_from_png(&encode_png(&image), &monitors).expect("frames");
+
+        assert_eq!(frames.len(), 2);
+        assert_eq!(frames[0].output.logical, Rect::new(-2, -1, 2, 1));
+        assert!(!frames[0].output.primary);
+        assert_eq!((frames[0].width, frames[0].height), (2, 1));
+        assert_eq!(&frames[0].rgba[0..4], &[0, 0, 7, 255]);
+
+        assert_eq!(frames[1].output.logical, Rect::new(0, 0, 2, 2));
+        assert!(frames[1].output.primary);
+        assert_eq!((frames[1].width, frames[1].height), (2, 2));
+        // Desktop pixel (2, 1) maps to pixel (0, 0) of the main monitor slice.
+        assert_eq!(&frames[1].rgba[0..4], &[80, 80, 7, 255]);
+    }
+
+    #[test]
+    fn two_monitors_at_2x_split_the_scaled_image() {
+        let monitors = [
+            named_monitor("DP-1", 0, 0, 800, 600, 2.0),
+            named_monitor("DP-2", 800, 0, 800, 600, 2.0),
+        ];
+        let frames = frames_from_png(&png(3200, 1200), &monitors).expect("frames");
+
+        assert_eq!(frames.len(), 2);
+        for frame in &frames {
+            assert_eq!(frame.output.scale, 2.0);
+            assert_eq!((frame.width, frame.height), (1600, 1200));
+        }
+        assert_eq!(frames[0].output.logical, Rect::new(0, 0, 800, 600));
+        assert_eq!(frames[1].output.logical, Rect::new(800, 0, 800, 600));
+        assert!(frames[0].output.primary);
+        assert!(!frames[1].output.primary);
+    }
+
+    #[test]
+    fn no_usable_monitor_is_rejected() {
+        let error = frames_from_png(&png(4, 2), &[]).expect_err("must fail");
+        assert!(format!("{error}").contains("no usable monitors"), "{error}");
+
+        let error =
+            frames_from_png(&png(4, 2), &[monitor(0, 0, 0, 0, 1.0)]).expect_err("must fail");
+        assert!(format!("{error}").contains("no usable monitors"), "{error}");
     }
 
     #[test]
     fn an_implausible_scale_is_rejected() {
-        let output = pseudo_output(&[monitor(0, 0, 1600, 1000, 1.0)]).expect("output");
-        let error = fit_output(output, (100, 100)).expect_err("must fail");
+        let error =
+            frames_from_png(&png(100, 100), &[monitor(0, 0, 1600, 1000, 1.0)]).expect_err("fail");
 
         assert!(format!("{error}").contains("outside"), "{error}");
     }
 
     #[test]
     fn an_image_with_the_wrong_aspect_ratio_is_rejected() {
-        let output = pseudo_output(&[monitor(0, 0, 1600, 1000, 1.0)]).expect("output");
-        let error = fit_output(output, (1600, 500)).expect_err("must fail");
+        let error =
+            frames_from_png(&png(1600, 500), &[monitor(0, 0, 1600, 1000, 1.0)]).expect_err("fail");
 
         assert!(format!("{error}").contains("implies a height"), "{error}");
+    }
+
+    #[test]
+    fn a_blank_monitor_name_falls_back_to_its_index() {
+        let frames =
+            frames_from_png(&png(4, 2), &[named_monitor("  ", 0, 0, 4, 2, 1.0)]).expect("frames");
+        assert_eq!(frames[0].output.name, "portal-1");
     }
 
     #[test]
@@ -736,24 +857,6 @@ mod tests {
         let error = parse_response(&response(0, None)).expect_err("must fail");
 
         assert!(format!("{error}").contains("no uri"), "{error}");
-    }
-
-    #[test]
-    fn a_png_becomes_a_frame_with_its_pixels() {
-        let output = pseudo_output(&[monitor(0, 0, 4, 2, 1.0)]).expect("output");
-        let frame = frame_from_png(&png(4, 2), output).expect("frame");
-
-        assert_eq!((frame.width, frame.height), (4, 2));
-        assert_eq!(frame.rgba.len(), 4 * 2 * 4);
-        assert_eq!(&frame.rgba[0..4], &[255, 0, 0, 255]);
-    }
-
-    #[test]
-    fn a_png_that_does_not_match_the_output_is_rejected() {
-        let output = pseudo_output(&[monitor(0, 0, 4, 2, 1.0)]).expect("output");
-        let error = frame_from_png(&png(4, 4), output).expect_err("must fail");
-
-        assert!(format!("{error}").contains("implies a height"), "{error}");
     }
 
     #[test]

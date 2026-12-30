@@ -2,10 +2,12 @@
 
 ## Is Wayland supported?
 
-Yes on GNOME and KDE through the desktop portal. GNOME gets a fullscreen
-overlay over the frozen capture; KDE and compositors that expose
-`zwlr_layer_shell_v1` get a per-output layer-shell surface. Compositors without
-layer-shell fall back to a fullscreen overlay.
+Yes on GNOME and KDE through the desktop portal. GNOME gets one fullscreen
+overlay per monitor over its slice of the frozen capture; KDE and compositors
+that expose `zwlr_layer_shell_v1` get a per-output layer-shell surface.
+Compositors without layer-shell fall back to fullscreen overlays. On GNOME the
+portal may briefly show its own screenshot flash/permission UI before Snip Tux
+maps the frozen overlay.
 
 Wayland is a public beta in 0.4. The portal permission dialog, the GNOME Shell,
 2x, multiple monitors and rotation are being tested on real sessions by users.
@@ -20,8 +22,9 @@ window area with the rectangle tool.
 ## Why can I not select across two monitors on Wayland?
 
 A Wayland surface cannot receive a drag that leaves it. Each output gets its own
-overlay and the selection stays on the output where it started. On X11 the
-virtual desktop is one canvas.
+overlay and its own frozen frame, so the selection stays on the output where it
+started. On X11 the virtual desktop is one canvas and a selection can span
+monitors.
 
 ## Why is there no tray icon on GNOME Wayland?
 

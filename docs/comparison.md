@@ -29,9 +29,10 @@ the common annotation pass.
 
 ## Wayland is a first-class path, with explicit limits
 
-On GNOME the pixels come from the desktop portal and the overlay is a fullscreen
-window. On KDE the overlay uses layer-shell, and the clipboard keeper can use
-`wlr-data-control`. There is no GNOME Shell extension.
+On GNOME the pixels come from the desktop portal and each monitor gets its own
+fullscreen overlay over its slice of the frozen capture. On KDE the overlay uses
+layer-shell, and the clipboard keeper can use `wlr-data-control`. There is no
+GNOME Shell extension.
 
 The limits are stated instead of hidden: window mode is X11-only, and a
 selection cannot span two monitors on Wayland.
