@@ -155,6 +155,11 @@ run_args=(
     --workdir /build
 )
 
+# CI can disable incremental compilation without changing local defaults.
+if [[ -n "${CARGO_INCREMENTAL:-}" ]]; then
+    run_args+=(--env "CARGO_INCREMENTAL=${CARGO_INCREMENTAL}")
+fi
+
 # X11 passthrough for the GUI target. The socket and the authority file are
 # mounted read-write and read-only respectively.
 if [[ "${TARGET}" == "gui" ]]; then

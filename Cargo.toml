@@ -77,6 +77,11 @@ version = "0.14"
 features = ["allow-unsafe-code", "randr", "shm", "image"]
 optional = true
 
+# Full debug symbols are rarely needed while developing or testing, and they
+# dominate target size, link time and CI cache size. Release stays untouched.
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.release]
 lto = "thin"
 codegen-units = 1
