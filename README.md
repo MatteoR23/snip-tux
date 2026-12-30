@@ -9,7 +9,7 @@ rectangle/window/fullscreen/freeform selection, annotations and OCR.
 Written in Rust with GTK4 and libadwaita, with no Electron, Qt or Python
 runtime.
 
-> **0.5 is a public beta.** See [platform support](docs/platform-support.md) for
+> **0.5.0 is a public beta.** See [platform support](docs/platform-support.md) for
 > the exact limits.
 
 <p align="center">
@@ -114,7 +114,7 @@ or install the extension.
 
 ### Flathub
 
-The Flathub package is in progress for 0.5. Until it is accepted, use the Debian
+The Flathub package is in progress for 0.5.0. Until it is accepted, use the Debian
 package, the Fedora RPM or the tarball. The Flatpak build is portal-first;
 sandbox limits are documented in the release notes.
 
@@ -158,8 +158,8 @@ autostart entry.
 | Environment | Status |
 |---|---|
 | X11 (XFCE, KDE X11, i3, GNOME Xorg, ...) | Supported |
-| GNOME Wayland | Supported (0.5 beta): optional GNOME extension + native screenshot UI fallback |
-| KDE Plasma 6 Wayland | Supported (0.5 beta): portal + layer-shell |
+| GNOME Wayland | Supported (0.5.0 beta): optional GNOME extension + native screenshot UI fallback |
+| KDE Plasma 6 Wayland | Supported (0.5.0 beta): portal + layer-shell |
 | wlroots / niri (sway, Hyprland, labwc, river, wayfire) | Layer-shell where supported, else fullscreen overlay |
 | Other Wayland without layer-shell | Degraded: fullscreen overlay + editor crop |
 | Flatpak on KDE / wlroots | In progress: portal + rectangle/fullscreen |
@@ -205,7 +205,7 @@ uses its own frozen overlay and cross-monitor selection; without the extension
 it falls back automatically to GNOME's native interactive screenshot UI through
 the desktop portal. On KDE and compositors that expose layer-shell it uses the
 portal screenshot and draws its own per-output overlay, falling back to
-fullscreen overlays elsewhere. Wayland is a public beta in 0.5.
+fullscreen overlays elsewhere. Wayland is a public beta in 0.5.0.
 
 **Is it a drop-in replacement for Flameshot or Spectacle?**
 No. It is a different workflow: frozen overlay, four modes and an editor with

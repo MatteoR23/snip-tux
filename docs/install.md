@@ -1,6 +1,6 @@
 # Install
 
-Snip Tux 0.5 is a public beta. Pick the channel that matches your distribution;
+Snip Tux 0.5.0 is a public beta. Pick the channel that matches your distribution;
 the Debian package, the Fedora RPM and the tarball are available now, Flathub is
 in progress.
 
@@ -90,7 +90,7 @@ Make sure `$HOME/.local/bin` is in `PATH`.
 
 ## Flathub
 
-The Flathub package is in progress for 0.5. When it is accepted, install it with:
+The Flathub package is in progress for 0.5.0. When it is accepted, install it with:
 
 ```bash
 flatpak install flathub io.github.MatteoR23.snip_tux
