@@ -3,4 +3,4 @@
 # The published Fedora 42 RPM build image, pinned by digest so releases
 # link Fedora's runtime libraries on exactly the same layers.
 SNIP_TUX_FEDORA_IMAGE=ghcr.io/matteor23/snip-tux-fedora-dev:1
-SNIP_TUX_FEDORA_DIGEST=sha256:c3ccc0fe4be7aeecc56dc3bf2d4e8482c6d4dc4e9bde56a716689dcef6f1a37c
+SNIP_TUX_FEDORA_DIGEST=sha256:18070fff337d21d42508345d0485c993f0c555fedd1f34d229cbdd951cc79d5b
