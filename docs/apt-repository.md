@@ -12,8 +12,8 @@ workflow.
 
 ```text
 apt/
-  pool/main/s/snip-tux/snip-tux_0.5.0-1_amd64.deb
-  pool/main/s/snip-tux/snip-tux_0.5.0-1_arm64.deb
+  pool/main/s/snip-tux/snip-tux_0.6.0-1_amd64.deb
+  pool/main/s/snip-tux/snip-tux_0.6.0-1_arm64.deb
   dists/trixie/InRelease
   dists/trixie/Release
   dists/trixie/Release.gpg

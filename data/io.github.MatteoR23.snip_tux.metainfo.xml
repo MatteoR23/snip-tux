@@ -65,6 +65,16 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.6.0" date="2026-12-30" type="development">
+      <description>
+        <ul>
+          <li>gnome: add optional GNOME Shell capture extension</li>
+          <li>release: update FAQ and platform support versions</li>
+          <li>gnome: draw frozen frame in extension overlay</li>
+          <li>gnome: read async D-Bus params as an array</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.5.0" date="2026-12-30" type="development">
       <description>
         <ul>

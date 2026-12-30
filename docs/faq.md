@@ -14,7 +14,7 @@ compositors that expose `zwlr_layer_shell_v1`, Snip Tux uses the portal
 screenshot and its own per-output layer-shell overlay; compositors without
 layer-shell fall back to fullscreen overlays.
 
-Wayland is a public beta in 0.5.0. The GNOME extension is verified on Fedora 45
+Wayland is a public beta in 0.6.0. The GNOME extension is verified on Fedora 45
 with GNOME Shell 51.2; the rest of the real-session matrix (other GNOME
 versions, 2x, rotation, other desktops) is tested by users. Report what breaks.
 
@@ -94,7 +94,7 @@ The release must link against the GTK 4.18 and libadwaita 1.7 floor, not the
 host's newer libraries. The pinned Debian 13 image is the reference build
 environment.
 
-## Is 0.5.0 stable?
+## Is 0.6.0 stable?
 
 It is a public beta. X11 capture and editing are covered by the headless suite.
 Wayland is exercised by container harnesses and the GNOME extension is verified

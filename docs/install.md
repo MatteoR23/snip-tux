@@ -1,6 +1,6 @@
 # Install
 
-Snip Tux 0.5.0 is a public beta. Pick the channel that matches your distribution;
+Snip Tux 0.6.0 is a public beta. Pick the channel that matches your distribution;
 the Debian package, the Fedora RPM and the tarball are available now, Flathub is
 in progress.
 
@@ -49,14 +49,14 @@ Fedora RPM (Fedora 42+), tarball, Flatpak or build from source.
 A direct download is still available on GitHub Releases:
 
 ```bash
-sudo apt install ./snip-tux_0.5.0-1_amd64.deb
+sudo apt install ./snip-tux_0.6.0-1_amd64.deb
 snip-tux --doctor
 ```
 
 ## Fedora 42+
 
 ```bash
-sudo dnf install ./snip-tux-0.5.0-1.x86_64.rpm
+sudo dnf install ./snip-tux-0.6.0-1.x86_64.rpm
 snip-tux --doctor
 ```
 
@@ -75,8 +75,8 @@ The RPM is a direct GitHub Releases asset, not a configured dnf repository.
 ## Tarball
 
 ```bash
-tar xf snip-tux-0.5.0-linux-x86_64.tar.gz
-cd snip-tux-0.5.0-linux-x86_64
+tar xf snip-tux-0.6.0-linux-x86_64.tar.gz
+cd snip-tux-0.6.0-linux-x86_64
 sudo ./install.sh
 ```
 
@@ -90,7 +90,7 @@ Make sure `$HOME/.local/bin` is in `PATH`.
 
 ## Flathub
 
-The Flathub package is in progress for 0.5.0. When it is accepted, install it with:
+The Flathub package is in progress for 0.6.0. When it is accepted, install it with:
 
 ```bash
 flatpak install flathub io.github.MatteoR23.snip_tux
