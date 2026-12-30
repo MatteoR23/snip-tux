@@ -139,6 +139,21 @@ The first launch may ask whether to keep a background supervisor for the
 clipboard. On X11 and KDE Wayland it adds a tray icon; on GNOME Wayland the tray
 is not visible without an AppIndicator extension, so there is no keeper there.
 
+## Optional GNOME extension
+
+Native packages install the optional GNOME Wayland capture extension under
+`/usr/share/gnome-shell/extensions/snip-tux@matteor23.github.io/` but do not
+enable it. To use Snip Tux's own overlay and cross-monitor selection on GNOME:
+
+```bash
+gnome-extensions enable snip-tux@matteor23.github.io
+```
+
+Log out and back in on Wayland so GNOME Shell loads it. Without the extension,
+Snip Tux automatically uses GNOME's native interactive screenshot UI. The
+Flatpak does not include the extension. `snip-tux --doctor` reports whether it
+is ready, incompatible or absent.
+
 ## Uninstall
 
 Debian package, including the APT repository sources:

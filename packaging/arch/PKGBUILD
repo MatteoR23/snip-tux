@@ -27,6 +27,14 @@ package() {
     install -Dm644 data/icons/hicolor/scalable/apps/io.github.MatteoR23.snip_tux.svg \
         "$pkgdir/usr/share/icons/hicolor/scalable/apps/io.github.MatteoR23.snip_tux.svg"
     install -Dm644 data/snip-tux.1 "$pkgdir/usr/share/man/man1/snip-tux.1"
+    install -Dm644 data/gnome-shell/snip-tux@matteor23.github.io/metadata.json \
+        "$pkgdir/usr/share/gnome-shell/extensions/snip-tux@matteor23.github.io/metadata.json"
+    install -Dm644 data/gnome-shell/snip-tux@matteor23.github.io/extension.js \
+        "$pkgdir/usr/share/gnome-shell/extensions/snip-tux@matteor23.github.io/extension.js"
+    install -Dm644 data/gnome-shell/snip-tux@matteor23.github.io/protocol.js \
+        "$pkgdir/usr/share/gnome-shell/extensions/snip-tux@matteor23.github.io/protocol.js"
+    install -Dm644 data/gnome-shell/snip-tux@matteor23.github.io/geometry.js \
+        "$pkgdir/usr/share/gnome-shell/extensions/snip-tux@matteor23.github.io/geometry.js"
     install -Dm644 data/config.toml.example \
         "$pkgdir/usr/share/doc/snip-tux/config.toml.example"
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/snip-tux/LICENSE"

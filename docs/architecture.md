@@ -30,9 +30,13 @@ Runtime selection order:
 3. wlroots/niri Wayland: portal screencopy pixels + layer-shell per output + compositor IPC where available.
 4. Other Wayland / Flatpak: portal pixels + layer-shell overlay if available;
    otherwise fullscreen capture into the editor (no rectangle overlay).
-5. GNOME Wayland: portal Screenshot with `interactive: true`, GNOME's native
-   screenshot UI over all monitors, then direct import of the cropped PNG into
-   the editor (no Snip Tux overlay). KDE/wlroots and X11 keep the custom canvas.
+5. GNOME Wayland: if the optional GNOME Shell extension
+   (`snip-tux@matteor23.github.io`) is ready, it freezes the stage in the
+   compositor and Snip Tux uses its own overlay, window list and cross-monitor
+   selection. Without it, the portal Screenshot with `interactive: true` opens
+   GNOME's native screenshot UI over all monitors and Snip Tux imports the
+   cropped PNG directly (no Snip Tux overlay). KDE/wlroots and X11 keep the
+   custom canvas.
 
 ## Coordinate model
 
@@ -61,9 +65,12 @@ Runtime selection order:
 
 1. Hide the main window and wait for the compositor/server to settle.
 2. Capture all outputs **before** mapping any overlay window.
-3. Show the overlay (one canvas on X11, one layer surface per output on Wayland).
+3. Show the overlay (one canvas on X11, one layer surface per output on
+   Wayland, or transparent per-output windows above the GNOME extension
+   freeze). On GNOME without the extension the native UI owns this step.
 4. On confirm, compose the selection from the per-output frames and open the editor.
-5. On cancel, drop the frames and restore focus.
+5. On cancel, drop the frames and restore focus; the extension `End` call
+   releases the compositor freeze.
 
 The overlay never appears in the captured frames. Cursor capture is disabled by
 default.
@@ -134,6 +141,9 @@ veil plus a cut-out, so the selected pixels are literally the captured ones.
   This covers the portal, KWin `ScreenShot2`, and GlobalShortcuts.
 - Wayland screencopy uses a dedicated `wayland-client` connection and blocking
   dispatch in the worker thread; the GTK connection is used only for surfaces.
+- The optional GNOME extension is a separate GJS module loaded by GNOME Shell;
+  it owns only the freeze, stage frame, window list and the private runtime
+  file. Snip Tux keeps editor, annotations, OCR, export, config and clipboard.
 
 ## Resident supervisor
 
@@ -179,16 +189,24 @@ editor closes, so image buffers and GTK/GL state are not kept between captures.
   `org.freedesktop.portal.Screenshot`; XWayland also sets `DISPLAY`, so the
   Wayland check comes first. An X11 session uses `XShm` as before. When neither
   is available the binary exits 3 with the reason.
-- Overlay: on GNOME Wayland there is no Snip Tux overlay: the portal runs
-  GNOME's native interactive screenshot UI (`interactive: true`) over the live
-  desktop, and Snip Tux imports the returned cropped PNG. On KDE/wlroots the
-  same `overlay::canvas` runs one `gtk4-layer-shell` surface per output (or a
-  fullscreen toplevel fallback); on X11 it runs the virtual-desktop
-  override-redirect window. On KDE/wlroots each Wayland surface keeps its own
-  frozen frame and the drag stays where it starts.
-- Window mode is unavailable on Wayland: there is no portable window
-  enumeration and the portal does not expose the target window. The rectangle
-  still frames a window by hand.
+- Overlay: on GNOME Wayland the optional GNOME Shell extension freezes the
+  compositor stage and exposes a versioned D-Bus protocol (`Version`, `Begin`,
+  `End`) plus a private runtime frame. Snip Tux sends its PID, slices the raw
+  frame into one frame per monitor, and runs `overlay::extension`: transparent
+  per-monitor GTK windows whose selection state is shared in desktop
+  coordinates, so a drag can cross output boundaries. The extension clones
+  those windows above the freeze and provides the window list; it does not
+  draw annotations or the editor. If the extension is absent, disabled,
+  incompatible or fails before freezing, Snip Tux falls back to the portal's
+  interactive UI (`interactive: true`) and imports the cropped PNG. On
+  KDE/wlroots the same `overlay::canvas` runs one `gtk4-layer-shell` surface
+  per output (or a fullscreen toplevel fallback); on X11 it runs the
+  virtual-desktop override-redirect window. On KDE/wlroots each Wayland surface
+  keeps its own frozen frame and the drag stays where it starts.
+- Window mode on Wayland: unavailable without the extension because there is no
+  portable window enumeration and the portal does not expose the target window;
+  with the GNOME extension the compositor supplies the window list and geometry.
+  The rectangle still frames a window by hand on other backends.
 - Clipboard: there is no `SAVE_TARGETS` on Wayland and GDK's Wayland backend
   does not implement `store_async`. On KDE the supervisor owns the selection
   through `wlr-data-control` (`zwlr_data_control_manager_v1`), the protocol
@@ -239,16 +257,21 @@ src/
 ├── app.rs         GTK application, actions, single instance
 ├── config.rs      TOML load/save, defaults, migration
 ├── display.rs     output model, layout, DPI math (pure, unit-tested)
-├── capture/       pixel sources (x11, wayland, kwin, portal)
+├── capture/       pixel sources (x11, wayland, kwin, portal, gnome_extension)
 ├── windows/       window geometry providers
 ├── overlay/       selection state, hint bar, rendering
 │   ├── canvas.rs  state, drawing, gestures; no window-system code
-│   └── place/     where the canvas window goes (x11 now, fullscreen on Wayland)
+│   ├── extension.rs  transparent multi-output overlay above the GNOME freeze
+│   └── place/     where the canvas window goes (x11, fullscreen, layer-shell)
 ├── editor/        document, annotations, styles, export, OCR (leptess)
 ├── clipboard.rs   image/text clipboard
 ├── clipboard_owner.rs  X11 CLIPBOARD owner and D-Bus handoff
 └── tray.rs        StatusNotifierItem + DBusMenu over gio
 ```
+
+The optional GNOME extension source lives in
+`data/gnome-shell/snip-tux@matteor23.github.io/`; its pure protocol and geometry
+modules are tested headlessly with `gjs -m tests/gnome-extension.test.js`.
 
 The overlay split is deliberate: the canvas only knows the frozen frame and the
 selection state machine, and a `Placement` owns the window. X11 makes the canvas

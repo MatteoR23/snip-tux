@@ -2,20 +2,20 @@
 
 ## Stato avanzamento
 
-- Stato: pronto
-- Avanzamento: 0/5 passi (0%)
-- Ultimo aggiornamento: 2026-12-30 2250
-- In corso: —
-- Bloccato da: —
-- Prossima azione: attendere l'ok esplicito dell'autore e avviare E1 — estensione GNOME, freeze e protocollo
+- Stato: in corso
+- Avanzamento: 4/5 passi (80%)
+- Ultimo aggiornamento: 2026-12-30 2306
+- In corso: E5 — verifica reale GNOME, PSS e chiusura
+- Bloccato da: serve la verifica manuale su GNOME Wayland reale multi-monitor e la misura PSS
+- Prossima azione: provare l'estensione su GNOME Wayland reale e misurare il PSS
 
 | Passo | Stato |
 |---|---|
-| E1 — Estensione GNOME, freeze e protocollo | da fare |
-| E2 — Integrazione app, overlay proprio e selezione multi-monitor | da fare |
-| E3 — Modalità, fallback opzione 2 e ciclo di vita | da fare |
-| E4 — Packaging, documentazione e policy | da fare |
-| E5 — Verifica reale GNOME, PSS e chiusura | da fare |
+| E1 — Estensione GNOME, freeze e protocollo | fatto |
+| E2 — Integrazione app, overlay proprio e selezione multi-monitor | fatto |
+| E3 — Modalità, fallback opzione 2 e ciclo di vita | fatto |
+| E4 — Packaging, documentazione e policy | fatto |
+| E5 — Verifica reale GNOME, PSS e chiusura | in corso |
 
 - Data: 2026-12-30
 - Timebox: 3-4 sessioni
@@ -255,6 +255,43 @@ Non cambiano:
       effettivamente testate dichiarate.
 - [ ] Piano aggiornato e spostato in `ai/plans/completed/` nel commit di
       chiusura.
+
+## Esito parziale (2026-12-30 2306)
+
+- **E1 — fatto.** Estensione in
+  `data/gnome-shell/snip-tux@matteor23.github.io/` con servizio D-Bus di
+  sessione (`Version`/`Begin`/`End`), freeze dello stage, frame raw STX1 in
+  directory runtime privata, elenco monitor/finestre, clone delle finestre
+  dell’app sopra il freeze e cleanup idempotente. Moduli puri `protocol.js` e
+  `geometry.js`; test `gjs -m tests/gnome-extension.test.js` verdi. Integrazione
+  reale con GNOME Shell non eseguita in container perché l’harness GNOME non
+  include GNOME Shell.
+- **E2 — fatto.** Client Rust `src/capture/gnome_extension.rs` (solo gio/glib),
+  decodifica frame condivisa con il portale (`frames_from_image`),
+  `src/overlay/extension.rs` con finestre trasparenti sopra il freeze e
+  selezione condivisa in coordinate desktop, integrazione in
+  `app.rs::capture()`. Test Rust per frame, path privato, risposta D-Bus,
+  clipping/selezione; nessuna nuova dipendenza.
+- **E3 — fatto.** Percorso estensione per Rectangle/Window/Fullscreen/Freeform
+  e `fullscreen_scope`, elenco finestre dal compositor, fallback automatico
+  all’opzione 2 quando l’estensione non è pronta o `Begin` fallisce prima del
+  freeze, annullamento senza fallback, cleanup su drop/`End`; `--doctor` riporta
+  stato e percorso. Il percorsi X11/KDE esistenti restano invariati.
+- **E4 — fatto.** `AGENTS.md` aggiornato alla regola dell’estensione opzionale
+  con fallback; deb/RPM/Arch/tarball installano i file sotto
+  `/usr/share/gnome-shell/extensions/` senza abilitarli; Flatpak invariato e
+  documentato come fallback; aggiornati architettura, platform support, FAQ,
+  README, comparison, metainfo e packaging README. `./docker/run.sh test` verde
+  (fmt, clippy, 222 test Rust, asset/AppStream, Xvfb/overlay, tray, clipboard);
+  `./docker/run.sh deb`, `tarball` e `rpm` hanno prodotto i pacchetti e
+  contengono i file dell’estensione; verificato anche `install.sh` del tarball.
+- **E5 — in corso.** RPM 0.5.0 installato in locale sull’host Fedora 45;
+  l’estensione è stata aggiunta a `org.gnome.shell enabled-extensions` con
+  `disable-user-extensions=false` e sarà caricata da GNOME Shell al prossimo
+  login (Wayland non rilegge le estensioni appena installate). Restano da
+  verificare su GNOME reale freeze/overlay, modalità, cross-monitor,
+  DPI/rotazione, fallback disabilitando l’estensione e PSS. Non dichiaro
+  verificato ciò che non è stato provato in sessione GNOME reale.
 
 ## Rischi e fallback
 

@@ -116,6 +116,8 @@ fn doctor(config_path: &Path) -> ExitCode {
         Ok(backend) => println!("backend: {}", backend.name()),
         Err(error) => println!("backend: unavailable ({error:#})"),
     }
+    #[cfg(feature = "portal")]
+    println!("{}", snip_tux::capture::gnome_extension::doctor_line());
 
     match Config::load(config_path) {
         Ok(config) => {
