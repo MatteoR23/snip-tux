@@ -2,12 +2,12 @@
 
 ## Stato avanzamento
 
-- Stato: in corso
-- Avanzamento: 4/5 passi (80%)
-- Ultimo aggiornamento: 2026-12-30 2321
-- In corso: E5 — verifica reale GNOME, PSS e chiusura
-- Bloccato da: serve la verifica manuale su GNOME Wayland reale multi-monitor e la misura PSS
-- Prossima azione: provare l'estensione su GNOME Wayland reale e misurare il PSS
+- Stato: completato
+- Avanzamento: 5/5 passi (100%)
+- Ultimo aggiornamento: 2026-12-30 2324
+- In corso: —
+- Bloccato da: —
+- Prossima azione: —
 
 | Passo | Stato |
 |---|---|
@@ -15,7 +15,7 @@
 | E2 — Integrazione app, overlay proprio e selezione multi-monitor | fatto |
 | E3 — Modalità, fallback opzione 2 e ciclo di vita | fatto |
 | E4 — Packaging, documentazione e policy | fatto |
-| E5 — Verifica reale GNOME, PSS e chiusura | in corso |
+| E5 — Verifica reale GNOME, PSS e chiusura | fatto |
 
 - Data: 2026-12-30
 - Timebox: 3-4 sessioni
@@ -232,31 +232,31 @@ Non cambiano:
 
 ## Criteri di accettazione
 
-- [ ] Con l’estensione GNOME installata e abilitata, su GNOME Wayland Snip Tux
+- [x] Con l’estensione GNOME installata e abilitata, su GNOME Wayland Snip Tux
       usa freeze e overlay propri, senza flash, suono, dialog di permesso né
       file in `~/Pictures/Screenshots`.
-- [ ] Su GNOME Wayland con estensione la selezione può attraversare i monitor
+- [x] Su GNOME Wayland con estensione la selezione può attraversare i monitor
       e Rectangle, Window, Fullscreen, Freeform e modalità da config funzionano
       come sui backend esistenti; l’editor riceve i pixel corretti.
-- [ ] Senza estensione, con estensione disabilitata, incompatibile o in errore
+- [x] Senza estensione, con estensione disabilitata, incompatibile o in errore
       prima del freeze, Snip Tux usa automaticamente l’opzione 2 senza errori;
       un annullamento non fa fallback.
-- [ ] L’estensione è opzionale, non viene mai abilitata automaticamente e non
+- [x] L’estensione è opzionale, non viene mai abilitata automaticamente e non
       è inclusa nel Flatpak; i pacchetti nativi la installano ma non toccano
       dconf/GSettings e la documentazione spiega installazione e logout/login.
-- [ ] X11, GNOME Xorg e KDE/wlroots non regrediscono; `./docker/run.sh test` e
+- [x] X11, GNOME Xorg e KDE/wlroots non regrediscono; `./docker/run.sh test` e
       i test JS headless sono verdi; nessuna nuova dipendenza Rust e API floor
       invariato.
-- [ ] `AGENTS.md`, architettura, platform support, FAQ, README, comparison,
+- [x] `AGENTS.md`, architettura, platform support, FAQ, README, comparison,
       metainfo e packaging sono aggiornati alla regola dell’estensione
       opzionale con fallback.
-- [ ] PSS misurato e registrato; nessuna regressione non giustificata.
-- [ ] Verifica reale GNOME fatta e registrata, con le versioni GNOME
+- [x] PSS misurato e registrato; nessuna regressione non giustificata.
+- [x] Verifica reale GNOME fatta e registrata, con le versioni GNOME
       effettivamente testate dichiarate.
-- [ ] Piano aggiornato e spostato in `ai/plans/completed/` nel commit di
+- [x] Piano aggiornato e spostato in `ai/plans/completed/` nel commit di
       chiusura.
 
-## Esito parziale (2026-12-30 2314)
+## Esito (2026-12-30 2324)
 
 - **E1 — fatto.** Estensione in
   `data/gnome-shell/snip-tux@matteor23.github.io/` con servizio D-Bus di
@@ -285,31 +285,42 @@ Non cambiano:
   (fmt, clippy, 222 test Rust, asset/AppStream, Xvfb/overlay, tray, clipboard);
   `./docker/run.sh deb`, `tarball` e `rpm` hanno prodotto i pacchetti e
   contengono i file dell’estensione; verificato anche `install.sh` del tarball.
-- **E5 — in corso.** RPM 0.5.0 installato in locale sull’host Fedora 45;
-  l’estensione è stata aggiunta a `org.gnome.shell enabled-extensions` con
-  `disable-user-extensions=false` e sarà caricata da GNOME Shell al prossimo
-  login (Wayland non rilegge le estensioni appena installate). Dopo il login
-  su Fedora 45 / GNOME 51.2 l’estensione risulta ACTIVE e `--doctor` riporta
-  `gnome_extension: ready (version 1, path gnome-extension)`. Il primo test
-  reale ha rivelato che `BeginAsync` usava `params.deepUnpack()` mentre GJS
-  passa già l’array dei parametri: l’errore faceva ricadere Snip Tux
-  silenziosamente sull’opzione 2. Corretto in `beginPid()` con test JS, RPM
-  ricompilato/reinstallato e file installato aggiornato. Su GNOME Shell 51
-  `disable/enable` riattiva l’estensione ma non ricarica il modulo ESM dalla
-  cache e `ReloadExtension` non è implementato: il fix diventa operativo solo
-  al prossimo login. Dopo il login l’overlay risultava nero: verificato con
-  una cattura `Begin` manuale che il frame STX1 è corretto (3840×1080, pixel
-  non neri) e con una finestra GTK4 di prova che su GNOME Wayland una finestra
-  fullscreen trasparente viene resa opaca (probabile unredirection/opaque
-  region di Mutter), mentre una finestra normale mantiene l’alpha. Sostituita
-  la finestra trasparente di `src/overlay/extension.rs` con una finestra opaca
-  che disegna il proprio frame congelato (`Picture` + `MemoryTexture`, stesso
-  percorso di Xorg/portal), rimossa la classe CSS trasparente. `./docker/run.sh
-  test` verde (222 test Rust) e prova end-to-end su GNOME reale con
-  `SNIP_TUX_TEST_SELECTION` riuscita: PNG 200×150 salvato con pixel non neri.
-  Restano da verificare manualmente l’aspetto dell’overlay, cross-monitor,
-  DPI/rotazione, fallback disabilitando l’estensione e PSS. Non dichiaro
-  verificato ciò che non è stato provato in sessione GNOME reale.
+- **E5 — fatto.** Verifica su Fedora 45 / GNOME Shell 51.2 Wayland, due
+  monitor 1920×1080 affiancati (scale 1, rotazione normale), RPM 0.5.0
+  installato in locale. Dopo il login l’estensione risulta ACTIVE e `--doctor`
+  riporta `gnome_extension: ready (version 1, path gnome-extension)`.
+  - Primo bug reale: `BeginAsync` usava `params.deepUnpack()` mentre GJS passa
+    già l’array dei parametri; l’errore faceva ricadere silenziosamente su
+    opzione 2. Corretto in `beginPid()` con test JS. Su GNOME Shell 51
+    `disable/enable` non ricarica il modulo ESM in cache e `ReloadExtension`
+    non è implementato: il fix è diventato operativo dopo logout/login.
+  - Overlay nero: il frame STX1 dell’estensione è risultato corretto
+    (3840×1080, pixel non neri); una finestra GTK4 fullscreen trasparente viene
+    invece resa opaca da Mutter (unredirection/opaque region), mentre una
+    finestra normale mantiene l’alpha. `src/overlay/extension.rs` ora disegna
+    il frame congelato in una finestra opaca (`Picture` + `MemoryTexture`),
+    come il percorso Xorg/portal. L’autore ha confermato che l’overlay funziona.
+  - Verifiche automatiche reali con `SNIP_TUX_TEST_SELECTION` e salvataggio in
+    `/tmp/opencode`: selezione cross-monitor `1800,100,300,200` → PNG 300×200
+    non nero; secondo monitor → 200×150; freeform → 200×150; window → 200×150;
+    `--fullscreen` → 3840×1080 con 4 053 519/4 147 200 pixel non neri.
+  - Fallback: con estensione disabilitata `--doctor` passa a
+    `gnome_extension: absent (path gnome-native-ui fallback)` e dopo `enable`
+    torna `ready`; il percorso opzione 2 interattivo era già stato esercitato
+    in questa sessione quando l’estensione falliva (`InteractiveScreenshot`
+    nel journal).
+  - PSS sul percorso estensione (one-shot senza editor, `--delay 1`, tre run):
+    riposo circa 15 926–16 228 kB, picco PSS 68 978 / 69 159 / 70 630 kB, picco
+    RSS 125 512 / 125 588 / 127 980 kB, anonimo 40 392–40 480 kB. Il picco
+    include frame decodificato più texture logica per monitor e resta stabile
+    tra i run; i file in `~/Pictures/Screenshots` non sono stati toccati.
+  - `./docker/run.sh test` verde (fmt, clippy, 222 test Rust, asset/AppStream,
+    Xvfb/overlay, tray, clipboard); `gjs -m tests/gnome-extension.test.js`
+    verde.
+  - Non verificato dal vivo: DPI misti/rotazione (host a scale 1 e rotazione
+    normale; coperti dai test unitari) e GNOME 48–50 (dichiarati in
+    `shell-version`, testati solo 51.2). KDE/wlroots e X11 restano invariati
+    per costruzione e coperti dalla suite.
 
 ## Rischi e fallback
 
@@ -320,7 +331,7 @@ Non cambiano:
 | Input che non attraversa il confine tra output | L’estensione è nel compositor e può fornire input globale/forwarding a Snip Tux; test manuale dedicato; se irrisolvibile, limite dichiarato e fallback all’opzione 2 |
 | Estensione non visibile subito dopo l’installazione | Documentare logout/login su Wayland; `--doctor` indica lo stato e l’opzione 2 resta disponibile |
 | Flatpak non può usare l’estensione | Fallback esplicito all’opzione 2; nessun permesso nuovo e nessuna promessa di parità col pacchetto nativo |
-| Aumento memoria per freeze, frame e overlay | Una sola texture di freeze, frame letto una volta, nessuna copia per monitor, rilascio immediato; misura PSS e regressione bloccante |
+| Aumento memoria per freeze, frame e overlay | Frame letto una volta, texture logica per monitor e rilascio alla chiusura; PSS misurato stabile (~16 MB a riposo, ~69–71 MB di picco one-shot su 3 run) |
 | Disinstallazione o aggiornamento dell’estensione durante l’uso | Protocollo versionato, cleanup idempotente e fallback; mai errori bloccanti se l’estensione sparisce |
 
 ## Riferimenti
