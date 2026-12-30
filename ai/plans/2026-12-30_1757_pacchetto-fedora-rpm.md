@@ -4,7 +4,7 @@
 
 - Stato: pronto
 - Avanzamento: 0/4 passi (0%)
-- Ultimo aggiornamento: 2026-12-30 1804
+- Ultimo aggiornamento: 2026-12-30 1805
 - In corso: —
 - Bloccato da: —
 - Prossima azione: attendere l'ok dell'autore e avviare F1 — specifica RPM, tessdata Fedora e test
@@ -39,6 +39,11 @@ funzionante anche l'OCR. Oggi `src/editor/ocr.rs` cerca tessdata in
 lo installano in `/usr/share/tesseract/tessdata`, quindi senza questo percorso
 l'OCR non trova i dati anche con il pacchetto RPM installato.
 
+La lista dei candidati deve inoltre essere esposta tramite la variabile
+d'ambiente `TESSDATA_CANDIDATES` (percorsi separati da `:`), così un utente o un
+packaging può indicare directory aggiuntive senza ricompilare. `TESSDATA_PREFIX`
+resta l'override standard di Tesseract con precedenza.
+
 Il canale resta un asset diretto di GitHub Releases, come il `.deb` diretto e
 il tarball: nessun repository dnf, COPR o firma GPG in questa fase.
 
@@ -52,6 +57,7 @@ il tarball: nessun repository dnf, COPR o firma GPG in questa fase.
 | Formato e nome | `Release: 1` senza `.fcXX`, RPM v4, nome deterministico `snip-tux-<version>-1.<arch>.rpm` | Un solo artefatto generico per Fedora 42+, costruito su Debian; Fedora 42+ legge RPM v4 |
 | Versione nello spec | `tools/release.py prepare` aggiorna `Version:` nello spec insieme a `Cargo.toml` e al resto | La build parte dal tag e deve avere già la versione nuova; `pin` resta solo per PKGBUILD e Flatpak |
 | Tessdata Fedora | Confermato dall'autore: aggiornare la costante `TESSDATA_CANDIDATES` esistente aggiungendo `/usr/share/tesseract/tessdata`; non passare a `LepTess::new(None, ...)` né usare `TessBaseAPIGetDatapath` in questa fase; aggiornare i messaggi OCR/`--doctor` con i nomi dei pacchetti Debian e Fedora | Il pacchetto RPM deve rendere l'OCR utilizzabile senza variabili d'ambiente manuali; `--doctor` e il controllo delle lingue mancanti hanno comunque bisogno di scoprire la directory prima di inizializzare Tesseract |
+| Env tessdata | Esporre la lista anche come `TESSDATA_CANDIDATES`: voci separate da `:`, voci vuote ignorate; se impostata e non vuota sostituisce la lista compilata, altrimenti si usa quella compilata; `TESSDATA_PREFIX` resta il primo override | Permette di aggiungere o riordinare directory di tessdata senza ricompilare, mantenendo il comportamento standard di Tesseract |
 | Architetture | `x86_64` bloccante, `aarch64` best effort come il resto della release | Coerente con la policy attuale dei runner arm64 |
 | Immagine e pin | Aggiungere `rpm` alla Dockerfile; l'immagine pubblicata e il digest in `docker/image.lock` vanno aggiornati prima di usare il target in release | Docker resta la fonte di verità; un'immagine non ancora pinnata con `rpmbuild` deve far fallire presto, non a metà release |
 
@@ -89,6 +95,14 @@ il tarball: nessun repository dnf, COPR o firma GPG in questa fase.
   2026-12-30: modifica minima alla lista esistente, senza refactor su
   `LepTess::new(None, ...)` o `TessBaseAPIGetDatapath`):
   - aggiungere `/usr/share/tesseract/tessdata` a `TESSDATA_CANDIDATES`;
+  - esporre la lista come variabile d'ambiente `TESSDATA_CANDIDATES`:
+    percorso separato da `:` con `std::env::split_paths`, voci vuote ignorate;
+    se impostata e non vuota sostituisce la lista compilata, altrimenti si usa
+    quella compilata; `TESSDATA_PREFIX` resta il primo override;
+  - isolare il parsing/la risoluzione in una funzione pura testabile senza
+    mutare l'ambiente globale nei test paralleli; coprire lista multi-voce,
+    voci vuote, override della lista compilata e precedenza di
+    `TESSDATA_PREFIX`;
   - aggiornare i messaggi di errore per indicare i language pack sia Debian
     (`tesseract-ocr-<lang>`) sia Fedora (`tesseract-langpack-<lang>`), senza
     cambiare il comportamento di Debian;
@@ -135,6 +149,8 @@ il tarball: nessun repository dnf, COPR o firma GPG in questa fase.
     `sudo dnf remove snip-tux`, nota sul floor glibc 2.41;
   - `docs/platform-support.md`: riga OCR/tessdata con il percorso Fedora e
     supporto Fedora 42+;
+  - `data/snip-tux.1`: documentare `TESSDATA_PREFIX` e `TESSDATA_CANDIDATES`
+    nella sezione ENVIRONMENT;
   - `packaging/README.md`: riga `Fedora .rpm` nella tabella, sezione Fedora con
     build, dipendenze e limiti; aggiornare la frase sulle dipendenze per
     includere `tesseract-libs`/`gtk4-layer-shell`;
@@ -176,6 +192,9 @@ il tarball: nessun repository dnf, COPR o firma GPG in questa fase.
       dipendenze Debian o soname non risolti.
 - [ ] L'OCR trova `/usr/share/tesseract/tessdata` su Fedora; il test unitario
       copre il percorso e i messaggi indicano i pacchetti Fedora.
+- [ ] `TESSDATA_CANDIDATES` è configurabile via ambiente con voci separate da
+      `:`, sostituisce la lista compilata quando impostata e non vuota, e
+      `TESSDATA_PREFIX` continua ad avere la precedenza; i test coprono i casi.
 - [ ] `release.yml` costruisce l'RPM su amd64 e, best effort, arm64, lo carica
       nella release e lo include in `SHA256SUMS`; le note di release spiegano
       l'installazione su Fedora 42+.
@@ -197,7 +216,8 @@ il tarball: nessun repository dnf, COPR o firma GPG in questa fase.
 | L'immagine attuale non contiene `rpmbuild` e il target fallisce in CI | Pubblicare e pinnare prima la nuova immagine; in locale usare `./docker/run.sh image` e `SNIP_TUX_IMAGE=snip-tux-local:dev ./docker/run.sh rpm` |
 | `rpmbuild` Debian inserisce dipendenze o script non adatti a Fedora | Tenere `AutoReqProv: no`, disabilitare `debug_package`/brp, verificare `rpm -qpR` e l'installazione su Fedora; in extremis forzare `_rpmformat 4` |
 | Il binario Debian 13 non parte su Fedora 42 per differenze di librerie | Il floor glibc 2.41 e GTK 4.18/libadwaita 1.7 coincidono; verificare su Fedora 42+ e, solo se necessario, costruire l'RPM in un contenitore Fedora digest-pinnato separato |
-| Fedora usa un percorso tessdata diverso o multiplo | Aggiungere il percorso ai candidati e lasciare `TESSDATA_PREFIX` come override; il test unitario protegge il percorso noto |
+| Fedora usa un percorso tessdata diverso o multiplo | Aggiungere il percorso ai candidati e lasciare `TESSDATA_CANDIDATES` e `TESSDATA_PREFIX` come override; il test unitario protegge il percorso noto |
+| La variabile d'ambiente tessdata è vuota o contiene voci non valide | Le voci vuote vengono ignorate e, se la variabile manca o è vuota, si usa la lista compilata; i test usano una funzione pura per evitare corse sull'ambiente globale |
 | Lo spec si disallinea dalla versione della crate | `prepare` aggiorna lo spec e il test verifica il bump; nessuna modifica manuale |
 | Runner arm64 non disponibile | Resta best effort: la release pubblica comunque `.deb`, tarball e RPM `x86_64` |
 | Richieste di pacchetti non previste (COPR, repo dnf firmato, i686) | Fuori ambito: si valutano in un piano successivo solo su richiesta dell'autore |
