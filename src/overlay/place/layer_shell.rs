@@ -18,8 +18,15 @@ impl Placement for LayerShellPlacement {
         None
     }
 
-    fn attach(&self, window: &gtk4::Window, _bounds: Rect) {
+    fn attach(&self, window: &gtk4::Window, bounds: Rect) {
+        self.attach_output(window, bounds, None);
+    }
+
+    fn attach_output(&self, window: &gtk4::Window, _bounds: Rect, monitor: Option<&gdk4::Monitor>) {
         window.init_layer_shell();
+        if let Some(monitor) = monitor {
+            window.set_monitor(Some(monitor));
+        }
         window.set_layer(Layer::Overlay);
         window.set_keyboard_mode(KeyboardMode::Exclusive);
         window.set_namespace(Some("snip-tux-overlay"));

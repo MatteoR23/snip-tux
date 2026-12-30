@@ -3,6 +3,7 @@
 /dist
 
 *.deb
+*.rpm
 *.pkg.tar.*
 *.AppImage
 

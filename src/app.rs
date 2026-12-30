@@ -612,8 +612,31 @@ fn capturable_windows() -> Vec<windows::WindowInfo> {
 
 /// Capture and compose, without touching GTK application state.
 fn capture(mode: CaptureMode, config: &Config, cancel: &CancelToken) -> Result<Option<Document>> {
+    #[cfg(feature = "portal")]
+    if capture::portal::should_use_native_ui() {
+        if cancel.is_cancelled() {
+            return Ok(None);
+        }
+        return match capture::portal::capture_interactive()? {
+            Some(image) => Ok(Some(Document::new(image))),
+            None => Ok(None),
+        };
+    }
+
     let mut source = capture::connect()?;
-    let frames = source.capture_all()?;
+    let frames = match source.capture_all() {
+        Ok(frames) => frames,
+        Err(error) => {
+            #[cfg(feature = "portal")]
+            if error
+                .downcast_ref::<capture::portal::ScreenshotDenied>()
+                .is_some()
+            {
+                return Ok(None);
+            }
+            return Err(error);
+        }
+    };
     let outputs: Vec<Output> = frames.iter().map(|frame| frame.output.clone()).collect();
     let bounds = virtual_bounds(&outputs).context("the display reports no outputs")?;
     tracing::debug!(outputs = outputs.len(), ?bounds, "capturing");

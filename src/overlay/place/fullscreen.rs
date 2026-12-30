@@ -21,8 +21,15 @@ impl Placement for FullscreenPlacement {
     }
 
     fn attach(&self, window: &gtk4::Window, _bounds: Rect) {
+        self.attach_output(window, _bounds, None);
+    }
+
+    fn attach_output(&self, window: &gtk4::Window, _bounds: Rect, monitor: Option<&gdk4::Monitor>) {
         window.set_decorated(false);
-        window.fullscreen();
+        match monitor {
+            Some(monitor) => window.fullscreen_on_monitor(monitor),
+            None => window.fullscreen(),
+        }
     }
 
     fn name(&self) -> &'static str {

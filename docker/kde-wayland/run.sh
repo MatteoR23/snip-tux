@@ -43,12 +43,18 @@ if ! docker run --rm --network none --entrypoint getent "${IMAGE}" passwd "$(id 
     user_args=(--user 0)
 fi
 
+if ! compgen -G "/dev/dri/renderD*" >/dev/null; then
+    printf 'error: a DRM render node (/dev/dri/renderD*) is required: KWin virtual needs OpenGL for the KDE screenshot portal\n' >&2
+    exit 1
+fi
+
 mkdir -p "${OUT}"
 
 printf '==> running the KDE Wayland session\n'
 exec docker run --rm \
     "${user_args[@]}" \
     --cap-add SYS_NICE \
+    --device /dev/dri \
     --env HOME=/tmp \
     --volume "${ROOT}:/build" \
     --volume "${OUT}:/evidence" \

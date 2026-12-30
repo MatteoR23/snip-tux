@@ -7,6 +7,7 @@
 #   test-x11      headless Xvfb capture check
 #   build         release build
 #   deb           release build + .deb into dist/
+#   rpm           release build + Fedora .rpm into dist/
 #   tarball       release build + tarball into dist/
 #   pkgbuild      lint packaging/arch/PKGBUILD
 #   check-assets  validate desktop entry, AppStream metadata, man page
@@ -52,11 +53,15 @@ crate_version() {
 }
 
 dist_arch() {
-    case "$(dpkg --print-architecture)" in
-        amd64) echo "x86_64" ;;
-        arm64) echo "aarch64" ;;
-        *) dpkg --print-architecture ;;
-    esac
+    if command -v dpkg >/dev/null 2>&1; then
+        case "$(dpkg --print-architecture)" in
+            amd64) echo "x86_64" ;;
+            arm64) echo "aarch64" ;;
+            *) dpkg --print-architecture ;;
+        esac
+    else
+        uname -m
+    fi
 }
 
 require_file() {
@@ -70,6 +75,9 @@ cmd_doctor() {
     cargo fmt --version
     cargo clippy --version
     cargo deb --version
+    if command -v rpmbuild >/dev/null 2>&1; then
+        rpmbuild --version
+    fi
 
     log "libraries (pkg-config)"
     for lib in gtk4 libadwaita-1 gtk4-layer-shell-0 tesseract lept; do
@@ -303,6 +311,46 @@ cmd_deb() {
     ls -lh "${ROOT}"/dist/*.deb
 }
 
+cmd_rpm() {
+    cmd_build
+
+    local version arch top rpm
+    version="$(crate_version)"
+    arch="$(dist_arch)"
+    top="$(mktemp -d)"
+    CLEANUP_DIRS="${CLEANUP_DIRS} ${top}"
+
+    log "staging RPM sources"
+    mkdir -p "${top}/BUILD" "${top}/RPMS" "${top}/SOURCES" "${top}/SPECS" "${top}/SRPMS" "${top}/rpmdb"
+    cp "${ROOT}/packaging/rpm/snip-tux.spec" "${top}/SPECS/snip-tux.spec"
+    install -m 0755 "${CARGO_TARGET_DIR:-target}/release/snip-tux" \
+        "${top}/SOURCES/snip-tux"
+    install -m 0644 \
+        "${ROOT}/data/io.github.MatteoR23.snip_tux.desktop" \
+        "${ROOT}/data/io.github.MatteoR23.snip_tux.metainfo.xml" \
+        "${ROOT}/data/icons/hicolor/scalable/apps/io.github.MatteoR23.snip_tux.svg" \
+        "${ROOT}/data/snip-tux.1" \
+        "${ROOT}/data/config.toml.example" \
+        "${ROOT}/LICENSE" \
+        "${ROOT}/README.md" \
+        "${ROOT}/THIRD-PARTY-LICENSES.md" \
+        "${top}/SOURCES/"
+
+    log "rpmbuild"
+    rpmbuild -bb \
+        --define "_topdir ${top}" \
+        --define "_dbpath ${top}/rpmdb" \
+        --define "snip_version ${version}" \
+        --target "${arch}-linux" \
+        "${top}/SPECS/snip-tux.spec"
+
+    rpm="$(find "${top}/RPMS" -type f -name "snip-tux-${version}-1.*.rpm" -print -quit)"
+    [[ -n "${rpm}" ]] || fail "rpmbuild did not produce an RPM for ${arch}"
+    mkdir -p "${ROOT}/dist"
+    install -m 0644 "${rpm}" "${ROOT}/dist/"
+    ls -lh "${ROOT}/dist/$(basename "${rpm}")"
+}
+
 cmd_tarball() {
     cmd_build
 
@@ -366,6 +414,7 @@ case "${TARGET}" in
     test) cmd_test ;;
     build) cmd_build ;;
     deb) cmd_deb ;;
+    rpm) cmd_rpm ;;
     tarball) cmd_tarball ;;
     pkgbuild) cmd_pkgbuild ;;
     check-assets) cmd_check_assets ;;

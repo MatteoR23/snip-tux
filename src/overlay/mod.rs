@@ -11,6 +11,8 @@ use crate::display::{Output, Rect};
 
 pub mod canvas;
 pub mod mask;
+#[cfg(feature = "wayland")]
+pub mod multi;
 pub mod place;
 pub mod state;
 
@@ -75,16 +77,37 @@ pub fn select(
 ) -> anyhow::Result<Outcome> {
     #[cfg(feature = "wayland")]
     {
-        if gtk4_layer_shell::is_supported() {
-            return canvas::select(
-                initial,
-                frames,
-                candidates,
-                &place::layer_shell::LayerShellPlacement,
-                cancel,
-            );
-        }
         if crate::capture::is_wayland_session() {
+            if frames.len() > 1 {
+                let monitors = wayland_monitors();
+                if gtk4_layer_shell::is_supported() {
+                    return select_wayland_multi(
+                        initial,
+                        frames,
+                        candidates,
+                        cancel,
+                        &place::layer_shell::LayerShellPlacement,
+                        &monitors,
+                    );
+                }
+                return select_wayland_multi(
+                    initial,
+                    frames,
+                    candidates,
+                    cancel,
+                    &place::fullscreen::FullscreenPlacement,
+                    &monitors,
+                );
+            }
+            if gtk4_layer_shell::is_supported() {
+                return canvas::select(
+                    initial,
+                    frames,
+                    candidates,
+                    &place::layer_shell::LayerShellPlacement,
+                    cancel,
+                );
+            }
             return canvas::select(
                 initial,
                 frames,
@@ -116,6 +139,63 @@ pub fn select(
             cancel,
         )
     }
+}
+
+#[cfg(feature = "wayland")]
+fn wayland_monitors() -> Vec<(Rect, gdk4::Monitor)> {
+    use gdk4::prelude::*;
+
+    let Some(display) = gdk4::Display::default() else {
+        return Vec::new();
+    };
+    let model = display.monitors();
+    let mut monitors = Vec::new();
+    for index in 0..model.n_items() {
+        let Some(monitor) = model.item(index).and_downcast::<gdk4::Monitor>() else {
+            continue;
+        };
+        if !monitor.is_valid() {
+            continue;
+        }
+        let geometry = monitor.geometry();
+        monitors.push((
+            Rect::new(
+                geometry.x(),
+                geometry.y(),
+                geometry.width().max(1) as u32,
+                geometry.height().max(1) as u32,
+            ),
+            monitor,
+        ));
+    }
+    monitors
+}
+
+#[cfg(feature = "wayland")]
+fn select_wayland_multi(
+    initial: SelectionMode,
+    frames: &[crate::capture::Frame],
+    candidates: &[crate::windows::WindowInfo],
+    cancel: &CancelToken,
+    placement: &dyn place::Placement,
+    monitors: &[(Rect, gdk4::Monitor)],
+) -> anyhow::Result<Outcome> {
+    let views: Vec<multi::View<'_>> = frames
+        .iter()
+        .map(|frame| {
+            let monitor = monitors
+                .iter()
+                .find(|(rect, _)| *rect == frame.output.logical)
+                .map(|(_, monitor)| monitor);
+            multi::View {
+                frame,
+                bounds: frame.output.logical,
+                placement,
+                monitor,
+            }
+        })
+        .collect();
+    multi::select(initial, &views, candidates, cancel)
 }
 
 /// The output the floating mode bar belongs to.

@@ -15,11 +15,13 @@ on:
     branches: [main]
     paths:
       - docker/Dockerfile
+      - docker/fedora/Dockerfile
       - docker/entrypoint.sh
       - .github/workflows/image.yml
   pull_request:
     paths:
       - docker/Dockerfile
+      - docker/fedora/Dockerfile
       - docker/entrypoint.sh
       - .github/workflows/image.yml
   workflow_dispatch:
@@ -55,6 +57,25 @@ jobs:
           platforms: linux/amd64
           push: false
           cache-from: type=gha,scope=snip-tux-image
+
+  validate-fedora:
+    name: validate fedora / amd64 / no push
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - name: Build Fedora image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: ./docker/fedora/Dockerfile
+          platforms: linux/amd64
+          push: false
+          cache-from: type=gha,scope=snip-tux-fedora-image
 
   publish:
     name: publish / amd64 + arm64
@@ -113,6 +134,60 @@ jobs:
           cache-from: type=gha,scope=snip-tux-image
           cache-to: type=gha,scope=snip-tux-image,mode=max
 
+  publish-fedora:
+    name: publish fedora / amd64 + arm64
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.resolve.outputs.ref }}
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - name: Resolve image name
+        id: resolve
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          name="ghcr.io/${OWNER,,}/snip-tux-fedora-dev"
+          {
+            printf 'name=%s\n' "${name}"
+            printf 'ref=%s:%s\n' "${name}" "${IMAGE_TAG}"
+            printf 'short=%s\n' "$(git rev-parse --short=7 HEAD)"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: ./docker/fedora/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ steps.resolve.outputs.name }}:${{ env.IMAGE_TAG }}
+            ${{ steps.resolve.outputs.name }}:sha-${{ steps.resolve.outputs.short }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.description=Snip Tux Fedora RPM build environment
+          cache-from: type=gha,scope=snip-tux-fedora-image
+          cache-to: type=gha,scope=snip-tux-fedora-image,mode=max
+
   # An image is never pinned before it has run the whole suite. The reference
   # tested here is the digest, which is what the repository will pin.
   verify:
@@ -153,13 +228,49 @@ jobs:
           SNIP_TUX_IMAGE: ${{ needs.publish.outputs.image }}@${{ needs.publish.outputs.digest }}
         run: ./docker/run.sh test
 
+  verify-fedora:
+    name: verify published Fedora digest
+    needs: publish-fedora
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Cache cargo registry
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/snip-tux-docker/cargo
+          key: cargo-amd64-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-amd64-
+
+      - name: Pull the published digest
+        env:
+          IMAGE: ${{ needs.publish-fedora.outputs.image }}
+          DIGEST: ${{ needs.publish-fedora.outputs.digest }}
+        run: docker pull "${IMAGE}@${DIGEST}"
+
+      - name: Build the RPM with the published digest
+        env:
+          SNIP_TUX_FEDORA_IMAGE: ${{ needs.publish-fedora.outputs.image }}@${{ needs.publish-fedora.outputs.digest }}
+        run: ./docker/run.sh rpm
+
   # The digest, not the tag, is what the repository pins. It makes a run
   # reproducible and immune to the race between a push and this commit.
   pin:
-    name: pin digest
-    # `publish` is a direct dependency too, otherwise its outputs are not
-    # available in the `needs` context and the lock would be written empty.
-    needs: [publish, verify]
+    name: pin digests
+    # The publish jobs are direct dependencies too, otherwise their outputs are
+    # not available in the `needs` context and the locks would be written empty.
+    needs: [publish, verify, publish-fedora, verify-fedora]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -170,13 +281,15 @@ jobs:
         with:
           ref: main
 
-      - name: Write docker/image.lock
+      - name: Write image locks
         env:
           IMAGE: ${{ needs.publish.outputs.image }}
           DIGEST: ${{ needs.publish.outputs.digest }}
+          FEDORA_IMAGE: ${{ needs.publish-fedora.outputs.image }}
+          FEDORA_DIGEST: ${{ needs.publish-fedora.outputs.digest }}
         run: |
-          if [[ -z "${IMAGE}" || -z "${DIGEST}" ]]; then
-            printf 'error: the publish job reported no image or digest\n' >&2
+          if [[ -z "${IMAGE}" || -z "${DIGEST}" || -z "${FEDORA_IMAGE}" || -z "${FEDORA_DIGEST}" ]]; then
+            printf 'error: a publish job reported no image or digest\n' >&2
             exit 1
           fi
 
@@ -192,16 +305,25 @@ jobs:
           SNIP_TUX_DIGEST=${DIGEST}
           EOF
 
+          cat > docker/fedora/image.lock <<EOF
+          # Generated by .github/workflows/image.yml. Do not edit by hand.
+          #
+          # The published Fedora 42 RPM build image, pinned by digest so releases
+          # link Fedora's runtime libraries on exactly the same layers.
+          SNIP_TUX_FEDORA_IMAGE=${FEDORA_IMAGE}
+          SNIP_TUX_FEDORA_DIGEST=${FEDORA_DIGEST}
+          EOF
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docker/image.lock
+          git add docker/image.lock docker/fedora/image.lock
 
           if git diff --cached --quiet; then
-            printf 'image.lock already pins %s\n' "${DIGEST}"
+            printf 'image.lock already pins %s and %s\n' "${DIGEST}" "${FEDORA_DIGEST}"
             exit 0
           fi
 
-          git commit -m "chore(docker): pin image digest"
+          git commit -m "chore(docker): pin image digests"
           git push
 
       # A push made with GITHUB_TOKEN does not trigger any workflow, so without

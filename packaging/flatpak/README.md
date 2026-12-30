@@ -4,6 +4,15 @@
 at the `v0.4.3` tag and commit of the repository. It was last built with
 `flatpak-builder` on 2026-12-29 against `v0.4.3`.
 
+## GNOME interactive screenshot UI
+
+On GNOME Wayland Snip Tux calls `org.freedesktop.portal.Screenshot` with
+`interactive: true`: GNOME's native screenshot UI opens inside the portal,
+outside the sandbox, and returns the cropped PNG. No extra `--talk-name` or
+filesystem permission is needed beyond the existing `xdg-pictures` grant;
+Snip Tux removes the duplicate file GNOME saves in `~/Pictures/Screenshots`
+after reading it.
+
 ## What the manifest does
 
 - Uses the GNOME 51 runtime and the Rust and LLVM 22 SDK extensions on the

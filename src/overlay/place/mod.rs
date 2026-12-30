@@ -30,6 +30,11 @@ pub trait Placement {
     /// Take ownership of the window before it is presented.
     fn attach(&self, window: &Window, bounds: Rect);
 
+    /// Attach a per-output Wayland window to a specific monitor when available.
+    fn attach_output(&self, window: &Window, bounds: Rect, _monitor: Option<&gdk4::Monitor>) {
+        self.attach(window, bounds);
+    }
+
     /// Register what to do when the backend itself sees Escape.
     ///
     /// X11 grabs the key on the root window and reports it on its own

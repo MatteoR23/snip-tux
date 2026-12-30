@@ -131,6 +131,7 @@ class ReleaseToolTest(unittest.TestCase):
         self.assertNotIn("internal plan note", result.stdout)
         self.assertNotIn("internal workflow note", result.stdout)
         self.assertIn("compare/v0.4.3...v0.4.4", result.stdout)
+        self.assertIn("### Fedora 42+ (.rpm)", result.stdout)
 
         result = run_tool(repo, "prepare", "--version", "0.4.4", "--from", "v0.4.3", "--date", "2026-12-30")
         self.assertEqual(result.returncode, 0, result.stderr)

@@ -146,6 +146,7 @@ jobs:
       - name: Build packages
         run: |
           ./docker/run.sh deb
+          ./docker/run.sh rpm
           ./docker/run.sh tarball
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -194,6 +195,7 @@ jobs:
       - name: Build packages
         run: |
           ./docker/run.sh deb
+          ./docker/run.sh rpm
           ./docker/run.sh tarball
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -245,7 +247,7 @@ jobs:
       - name: Checksums
         run: |
           cd dist
-          sha256sum ./*.deb ./*.tar.gz | sort -k2 > SHA256SUMS
+          sha256sum ./*.deb ./*.rpm ./*.tar.gz | sort -k2 > SHA256SUMS
           cat SHA256SUMS
 
       - name: Publish the draft release
