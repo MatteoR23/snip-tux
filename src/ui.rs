@@ -148,14 +148,7 @@ pub const OVERLAY_LABEL_CLASS: &str = "snip-overlay-label";
 /// Floating mode bar drawn over the frozen screenshot.
 pub const MODE_BAR_CLASS: &str = "snip-modebar";
 
-/// Transparent overlay window used above a GNOME Shell frozen stage.
-pub const OVERLAY_TRANSPARENT_CLASS: &str = "snip-overlay-transparent";
-
 const STYLES: &str = r#"
-window.snip-overlay-transparent {
-    background-color: transparent;
-}
-
 .snip-overlay-label {
     background-color: rgba(20, 20, 20, 0.78);
     color: #ffffff;

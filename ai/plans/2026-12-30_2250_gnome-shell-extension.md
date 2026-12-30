@@ -4,7 +4,7 @@
 
 - Stato: in corso
 - Avanzamento: 4/5 passi (80%)
-- Ultimo aggiornamento: 2026-12-30 2314
+- Ultimo aggiornamento: 2026-12-30 2321
 - In corso: E5 — verifica reale GNOME, PSS e chiusura
 - Bloccato da: serve la verifica manuale su GNOME Wayland reale multi-monitor e la misura PSS
 - Prossima azione: provare l'estensione su GNOME Wayland reale e misurare il PSS
@@ -268,7 +268,7 @@ Non cambiano:
   include GNOME Shell.
 - **E2 — fatto.** Client Rust `src/capture/gnome_extension.rs` (solo gio/glib),
   decodifica frame condivisa con il portale (`frames_from_image`),
-  `src/overlay/extension.rs` con finestre trasparenti sopra il freeze e
+  `src/overlay/extension.rs` con finestre che disegnano il frame congelato e
   selezione condivisa in coordinate desktop, integrazione in
   `app.rs::capture()`. Test Rust per frame, path privato, risposta D-Bus,
   clipping/selezione; nessuna nuova dipendenza.
@@ -297,16 +297,26 @@ Non cambiano:
   ricompilato/reinstallato e file installato aggiornato. Su GNOME Shell 51
   `disable/enable` riattiva l’estensione ma non ricarica il modulo ESM dalla
   cache e `ReloadExtension` non è implementato: il fix diventa operativo solo
-  al prossimo login. Restano da verificare l’overlay proprio dopo il login,
-  cross-monitor, DPI/rotazione, fallback disabilitando l’estensione e PSS. Non
-  dichiaro verificato ciò che non è stato provato in sessione GNOME reale.
+  al prossimo login. Dopo il login l’overlay risultava nero: verificato con
+  una cattura `Begin` manuale che il frame STX1 è corretto (3840×1080, pixel
+  non neri) e con una finestra GTK4 di prova che su GNOME Wayland una finestra
+  fullscreen trasparente viene resa opaca (probabile unredirection/opaque
+  region di Mutter), mentre una finestra normale mantiene l’alpha. Sostituita
+  la finestra trasparente di `src/overlay/extension.rs` con una finestra opaca
+  che disegna il proprio frame congelato (`Picture` + `MemoryTexture`, stesso
+  percorso di Xorg/portal), rimossa la classe CSS trasparente. `./docker/run.sh
+  test` verde (222 test Rust) e prova end-to-end su GNOME reale con
+  `SNIP_TUX_TEST_SELECTION` riuscita: PNG 200×150 salvato con pixel non neri.
+  Restano da verificare manualmente l’aspetto dell’overlay, cross-monitor,
+  DPI/rotazione, fallback disabilitando l’estensione e PSS. Non dichiaro
+  verificato ciò che non è stato provato in sessione GNOME reale.
 
 ## Rischi e fallback
 
 | Rischio | Fallback |
 |---|---|
 | API GNOME Shell diverse tra 48 e 51 o interne non stabili | Strato di compatibilità minimo e versioni dichiarate solo dopo verifica; in caso di mismatch l’app usa l’opzione 2 |
-| Finestre GTK trasparenti sopra il freeze con artefatti o focus errato | Verifica precoce su GNOME reale; se non affidabile, l’estensione disegna solo il freeze e Snip Tux usa l’overlay per-monitor esistente, documentando il limite |
+| Overlay fullscreen trasparente reso opaco da Mutter | Risolto facendo disegnare a Snip Tux il frame congelato nella finestra opaca; l’estensione mantiene freeze e clone sopra lo stage |
 | Input che non attraversa il confine tra output | L’estensione è nel compositor e può fornire input globale/forwarding a Snip Tux; test manuale dedicato; se irrisolvibile, limite dichiarato e fallback all’opzione 2 |
 | Estensione non visibile subito dopo l’installazione | Documentare logout/login su Wayland; `--doctor` indica lo stato e l’opzione 2 resta disponibile |
 | Flatpak non può usare l’estensione | Fallback esplicito all’opzione 2; nessun permesso nuovo e nessuna promessa di parità col pacchetto nativo |

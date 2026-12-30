@@ -142,7 +142,7 @@ pub fn select(
     }
 }
 
-/// Show the transparent overlay used above a GNOME Shell frozen stage.
+/// Show the overlay used above a GNOME Shell frozen stage.
 pub fn select_extension(
     initial: SelectionMode,
     frames: &[crate::capture::Frame],

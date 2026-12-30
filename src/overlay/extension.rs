@@ -1,9 +1,12 @@
-//! Transparent multi-output overlay used above a GNOME Shell freeze.
+//! Multi-output overlay used above a GNOME Shell freeze.
 //!
-//! The extension keeps the frozen desktop in the compositor and clones these
-//! windows above it. The windows draw only the dimming, selection, label and
-//! mode bar; selection state is shared in desktop coordinates so a drag can
-//! cross output boundaries.
+//! The extension freezes the compositor stage and clones these windows above
+//! it. Each window draws its own frozen frame plus the dimming, selection,
+//! label and mode bar. The frame is painted by GTK instead of relying on a
+//! transparent fullscreen window: GNOME/Mutter renders fullscreen Wayland
+//! toplevels opaque, which would turn a transparent overlay black. Selection
+//! state is shared in desktop coordinates so a drag can cross output
+//! boundaries.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -16,6 +19,7 @@ use super::CancelToken;
 use super::canvas::Outcome;
 use super::multi::View;
 use super::state::{Confirmed, Selection, SelectionMode};
+use crate::capture::compose_canvas;
 use crate::display::Rect;
 use crate::ui;
 use crate::windows::WindowInfo;
@@ -155,7 +159,20 @@ fn build_view(
     label.set_margin_start(14);
     label.set_margin_top(14);
 
+    let canvas = compose_canvas(std::slice::from_ref(view.frame), bounds);
+    let (canvas_width, canvas_height) = canvas.dimensions();
+    let texture = gdk4::MemoryTexture::new(
+        canvas_width as i32,
+        canvas_height as i32,
+        gdk4::MemoryFormat::R8g8b8a8,
+        &glib::Bytes::from_owned(canvas.into_raw()),
+        canvas_width as usize * 4,
+    );
+    let picture = gtk4::Picture::for_paintable(&texture);
+    picture.set_content_fit(gtk4::ContentFit::Fill);
+
     let overlay = gtk4::Overlay::new();
+    overlay.set_child(Some(&picture));
     overlay.add_overlay(&area);
     overlay.add_overlay(&label);
 
@@ -165,7 +182,6 @@ fn build_view(
         .default_height(bounds.height as i32)
         .child(&overlay)
         .build();
-    window.add_css_class(ui::OVERLAY_TRANSPARENT_CLASS);
     windows.borrow_mut().push(window.downgrade());
 
     area.set_draw_func({
