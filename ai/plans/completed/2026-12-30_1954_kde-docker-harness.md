@@ -2,18 +2,18 @@
 
 ## Stato avanzamento
 
-- Stato: pronto
-- Avanzamento: 0/3 passi (0%)
-- Ultimo aggiornamento: 2026-12-30 1954
+- Stato: completato
+- Avanzamento: 3/3 passi (100%)
+- Ultimo aggiornamento: 2026-12-30 2001
 - In corso: —
 - Bloccato da: —
-- Prossima azione: attendere l'ok dell'autore e aggiornare il Dockerfile KDE
+- Prossima azione: —
 
 | Passo | Stato |
 |---|---|
-| K1 — Dipendenze immagine KDE | da fare |
-| K2 — Sessione con portale KDE reale e device DRM | da fare |
-| K3 — Documentazione, verifica e chiusura | da fare |
+| K1 — Dipendenze immagine KDE | fatto |
+| K2 — Sessione con portale KDE reale e device DRM | fatto |
+| K3 — Documentazione, verifica e chiusura | fatto |
 
 - Data: 2026-12-30
 - Timebox: 1 sessione
@@ -84,6 +84,24 @@ Aggiornare `docker/kde-wayland/README.md` (cosa prova ora l'harness, requisito
 e eseguire `./docker/kde-wayland/run.sh` fino a verde; controllare i PNG con
 `identify`/ispezione visiva. Aggiornare lo stato del piano, spostarlo in
 `ai/plans/completed/` con `git mv` nello stesso commit e pushare.
+
+## Esito
+
+- **K1 — fatto.** `docker/kde-wayland/Dockerfile` installa i moduli QML
+  necessari, `gtk-4-examples` e, in un layer separato, estrae
+  `org.kde.plasma.lookandfeel`, `org.kde.plasma.workspace.dialogs` e i dati
+  `look-and-feel` da `plasma-workspace`/`plasma-workspace-data` senza
+  installare l'intero Plasma.
+- **K2 — fatto.** `run.sh` richiede e passa `/dev/dri`; `session.sh` esporta
+  l'ambiente XDG prima di `dbus-run-session`, aggiorna l'ambiente di
+  attivazione, attende `ScreenShot2` e `org.freedesktop.portal.Screenshot`,
+  crea `/tmp/Pictures`, avvia `gtk4-demo` e cattura davvero dal portale KDE
+  fullscreen e rectangle con overlay layer-shell, verificando dimensioni e
+  contenuto con Tesseract. Il test clipboard resta attivo.
+- **K3 — fatto.** README aggiornato. Build dell'immagine e
+  `SNIP_TUX_IMAGE=snip-tux-local:dev ./docker/kde-wayland/run.sh` verdi:
+  `kde-fullscreen.png` 1280x720 (1004 colori), `kde-rect.png` 400x300
+  (258 colori), tutti i controlli PASS inclusa la clipboard.
 
 ## Non obiettivi
 

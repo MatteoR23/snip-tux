@@ -4,7 +4,8 @@
 #
 # Starts KWin's virtual backend (a real Wayland compositor with no GPU and no
 # physical output), a private session bus and the xdg-desktop-portal stack. The
-# application then runs as a Wayland client on KWin's socket.
+# application then runs as a Wayland client on KWin's socket and captures
+# through the real KDE Screenshot portal.
 #
 # Usage (inside the container):
 #   session
@@ -29,12 +30,28 @@ mkdir -p "$XDG_RUNTIME_DIR"
 chmod 700 "$XDG_RUNTIME_DIR"
 export LIBGL_ALWAYS_SOFTWARE=1
 
+# D-Bus-activated services inherit the bus environment, not variables exported
+# later inside the shell. Set the desktop environment before dbus-run-session.
+export XDG_SESSION_TYPE=wayland
+export XDG_CURRENT_DESKTOP=KDE
+export XDG_SESSION_DESKTOP=KDE
+# The harness has no Plasma session for the portal backend: keep its Qt process
+# offscreen. KWin itself still renders with OpenGL through /dev/dri.
+export QT_QPA_PLATFORM=offscreen
+export GTK_A11Y=none
+# Test-only: the minimal container has no KService desktop-file resolution for
+# the portal backend, so KWin's caller authorization check cannot match it.
+export KWIN_SCREENSHOT_NO_PERMISSION_CHECKS=1
+
 dbus-run-session -- bash -eu -c '
     export XDG_RUNTIME_DIR=/tmp/runtime
     export LIBGL_ALWAYS_SOFTWARE=1
     export XDG_SESSION_TYPE=wayland
     export XDG_CURRENT_DESKTOP=KDE
     export XDG_SESSION_DESKTOP=KDE
+    export QT_QPA_PLATFORM=offscreen
+    export GTK_A11Y=none
+    export KWIN_SCREENSHOT_NO_PERMISSION_CHECKS=1
 
     kwin_wayland --virtual --width 1280 --height 720 \
         >"$EVIDENCE/kwin.log" 2>&1 &
@@ -56,6 +73,11 @@ dbus-run-session -- bash -eu -c '
     export WAYLAND_DISPLAY="$(basename "$socket")"
     echo "PASS  Wayland socket: $WAYLAND_DISPLAY"
 
+    dbus-update-activation-environment WAYLAND_DISPLAY XDG_RUNTIME_DIR \
+        XDG_SESSION_TYPE XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP \
+        QT_QPA_PLATFORM GTK_A11Y KWIN_SCREENSHOT_NO_PERMISSION_CHECKS \
+        2>/dev/null || true
+
     kwin_wayland --version >"$EVIDENCE/kwin-version.log" 2>&1 || true
     head -n 1 "$EVIDENCE/kwin-version.log" | sed "s/^/      /" || true
 
@@ -70,12 +92,34 @@ dbus-run-session -- bash -eu -c '
         echo "WARN  org.kde.KWin is not on the bus yet"
     fi
 
+    # The screenshot D-Bus interface is only exported by KWin with OpenGL
+    # compositing, which the virtual backend enables with a DRM render node.
+    screenshot_ready=0
     for _ in $(seq 1 100); do
         if gdbus call --session \
             --dest org.freedesktop.DBus \
             --object-path /org/freedesktop/DBus \
             --method org.freedesktop.DBus.NameHasOwner \
-            org.freedesktop.portal.Desktop 2>/dev/null | grep -q true; then
+            org.kde.KWin.ScreenShot2 2>/dev/null | grep -q true; then
+            screenshot_ready=1
+            break
+        fi
+        sleep 0.1
+    done
+    if [ "$screenshot_ready" != 1 ]; then
+        echo "FAIL  KWin did not expose org.kde.KWin.ScreenShot2 (OpenGL/DRM required)"
+        tail -n 40 "$EVIDENCE/kwin.log" || true
+        exit 1
+    fi
+    echo "PASS  org.kde.KWin.ScreenShot2 is on the bus"
+
+    portal_ready=0
+    for _ in $(seq 1 150); do
+        if gdbus introspect --session \
+            --dest org.freedesktop.portal.Desktop \
+            --object-path /org/freedesktop/portal/desktop 2>/dev/null \
+            | grep -q "org.freedesktop.portal.Screenshot"; then
+            portal_ready=1
             break
         fi
         gdbus call --session \
@@ -83,18 +127,34 @@ dbus-run-session -- bash -eu -c '
             --object-path /org/freedesktop/DBus \
             --method org.freedesktop.DBus.StartServiceByName \
             org.freedesktop.portal.Desktop 0 >/dev/null 2>&1 || true
-        sleep 0.1
+        sleep 0.2
     done
-    if ! gdbus call --session \
-        --dest org.freedesktop.DBus \
-        --object-path /org/freedesktop/DBus \
-        --method org.freedesktop.DBus.NameHasOwner \
-        org.freedesktop.portal.Desktop 2>/dev/null | grep -q true; then
-        echo "FAIL  xdg-desktop-portal did not start"
-        tail -n 40 "$EVIDENCE/kwin.log" || true
+    if [ "$portal_ready" != 1 ]; then
+        echo "FAIL  xdg-desktop-portal did not expose Screenshot"
+        gdbus introspect --session \
+            --dest org.freedesktop.portal.Desktop \
+            --object-path /org/freedesktop/portal/desktop 2>&1 || true
         exit 1
     fi
-    echo "PASS  xdg-desktop-portal is on the bus"
+    echo "PASS  KDE Screenshot portal is ready"
+
+    # xdg-desktop-portal-kde saves its result here before returning the URI.
+    mkdir -p /tmp/Pictures
+    unset DISPLAY
+
+    # A visible window makes the captured PNG meaningful and lets the checks
+    # reject a black or empty screenshot.
+    GDK_BACKEND=wayland GSETTINGS_BACKEND=memory gtk4-demo \
+        >"$EVIDENCE/gtk4-demo.log" 2>&1 &
+    demo=$!
+    trap "kill $kwin $demo 2>/dev/null || true" EXIT
+    sleep 2
+    if ! kill -0 "$demo" 2>/dev/null; then
+        echo "FAIL  gtk4-demo exited before capture"
+        cat "$EVIDENCE/gtk4-demo.log" || true
+        exit 1
+    fi
+    echo "PASS  gtk4-demo window is running"
 
     # --doctor must see the Wayland session: the check here is the environment.
     set +e
@@ -108,9 +168,6 @@ dbus-run-session -- bash -eu -c '
     fi
     echo "PASS  --doctor sees Wayland (exit $doctor_code)"
 
-    # End-to-end capture with a deterministic frame. The overlay goes through
-    # the real KWin layer-shell placement; the selection is injected because a
-    # container has no pointer to drag.
     cat >"$EVIDENCE/app.toml" <<'TOML'
 version = 1
 [after_capture]
@@ -119,39 +176,60 @@ open_editor = false
 auto_save = true
 [save]
 directory = "/evidence"
+format = "png"
+template = "real"
 [tray]
 enabled = false
 asked = true
 TOML
-    unset DISPLAY
 
-    check_capture() {
-        mode="$1"
-        expected="$2"
-        selection="${3:-}"
-        rm -f /evidence/Snip*.png
-        if [ -n "$selection" ]; then
-            SNIP_TUX_TEST_FRAME=1 SNIP_TUX_TEST_SELECTION="$selection" \
-                "$APP" "$mode" --no-editor --config "$EVIDENCE/app.toml" \
-                >>"$EVIDENCE/app.log" 2>&1
-        else
-            SNIP_TUX_TEST_FRAME=1 "$APP" "$mode" --no-editor \
-                --config "$EVIDENCE/app.toml" >>"$EVIDENCE/app.log" 2>&1
-        fi
-        saved="$(ls -t /evidence/Snip*.png 2>/dev/null | head -n 1 || true)"
-        if [ -z "$saved" ]; then
-            echo "FAIL  $mode: no capture saved"
-            exit 1
-        fi
-        if ! file "$saved" | grep -q "$expected"; then
-            echo "FAIL  $mode: $(file "$saved")"
-            exit 1
-        fi
-        echo "PASS  $mode: $expected"
-    }
+    rm -f /evidence/real*.png /evidence/kde-*.png
 
-    check_capture --fullscreen "1280 x 720"
-    check_capture --rect "400 x 300" "100,100,400,300"
+    # Fullscreen: real screenshot through org.freedesktop.portal.Screenshot,
+    # no SNIP_TUX_TEST_FRAME.
+    if ! RUST_LOG=snip_tux=debug timeout 20 "$APP" --fullscreen --no-editor \
+        --config "$EVIDENCE/app.toml" >>"$EVIDENCE/app.log" 2>&1; then
+        echo "FAIL  fullscreen capture through the KDE portal"
+        tail -n 30 "$EVIDENCE/app.log" || true
+        exit 1
+    fi
+    saved=/evidence/real.png
+    if [ ! -f "$saved" ] || ! file "$saved" | grep -q "1280 x 720"; then
+        echo "FAIL  fullscreen capture: missing or unexpected size"
+        cat "$EVIDENCE/app.log" || true
+        exit 1
+    fi
+    if ! tesseract "$saved" stdout 2>/dev/null | grep -q "GTK Demo"; then
+        echo "FAIL  fullscreen capture: GTK Demo window not visible"
+        cat "$EVIDENCE/gtk4-demo.log" || true
+        exit 1
+    fi
+    cp "$saved" "$EVIDENCE/kde-fullscreen.png"
+    echo "PASS  fullscreen through the KDE portal: 1280 x 720"
+
+    # Rectangle: the portal supplies the frozen desktop and the real
+    # layer-shell overlay crops it. The container has no pointer, so the
+    # selection is injected at desktop coordinates.
+    rm -f /evidence/real*.png
+    if ! RUST_LOG=snip_tux=debug SNIP_TUX_TEST_SELECTION=400,200,400,300 \
+        timeout 20 "$APP" --rect --no-editor \
+        --config "$EVIDENCE/app.toml" >>"$EVIDENCE/app.log" 2>&1; then
+        echo "FAIL  rectangle capture through the KDE portal"
+        tail -n 30 "$EVIDENCE/app.log" || true
+        exit 1
+    fi
+    if [ ! -f "$saved" ] || ! file "$saved" | grep -q "400 x 300"; then
+        echo "FAIL  rectangle capture: missing or unexpected size"
+        cat "$EVIDENCE/app.log" || true
+        exit 1
+    fi
+    if ! tesseract "$saved" stdout 2>/dev/null | grep -q "GTK Demo"; then
+        echo "FAIL  rectangle capture: GTK Demo window not visible"
+        cat "$EVIDENCE/gtk4-demo.log" || true
+        exit 1
+    fi
+    cp "$saved" "$EVIDENCE/kde-rect.png"
+    echo "PASS  rectangle through the KDE portal + layer-shell: 400 x 300"
 
     # The Wayland keeper: a supervisor owns the selection with wlr-data-control,
     # the capture process exits, and a separate client still reads the image.

@@ -45,8 +45,37 @@ RUN apt-get update \
         librsvg2-common \
         hicolor-icon-theme \
         fonts-dejavu-core \
+        gtk-4-examples \
+        qml6-module-qtquick \
+        qml6-module-qtquick-controls \
+        qml6-module-qtquick-layouts \
+        qml6-module-qtquick-templates \
+        qml6-module-qtquick-window \
+        qml6-module-qtqml-workerscript \
+        qml6-module-org-kde-kirigami \
     && rm -rf /var/lib/apt/lists/*
 
+# xdg-desktop-portal-kde loads ScreenshotDialog.qml even for a non-interactive
+# screenshot. Extract only the workspace dialogs, the look-and-feel QML module
+# and the look-and-feel data instead of installing the whole plasma-workspace
+# dependency tree. gtk4-demo gives the virtual desktop visible content; the
+# session script drives the portal backend offscreen because the container has
+# no Plasma shell.
+RUN apt-get update \
+    && cd /tmp \
+    && apt-get download plasma-workspace plasma-workspace-data \
+    && mkdir -p /tmp/kde-extract \
+    && dpkg-deb -x /tmp/plasma-workspace_*.deb /tmp/kde-extract \
+    && dpkg-deb -x /tmp/plasma-workspace-data_*.deb /tmp/kde-extract \
+    && mkdir -p /usr/lib/x86_64-linux-gnu/qt6/qml/org/kde/plasma/workspace \
+    && cp -r /tmp/kde-extract/usr/lib/x86_64-linux-gnu/qt6/qml/org/kde/plasma/lookandfeel \
+             /usr/lib/x86_64-linux-gnu/qt6/qml/org/kde/plasma/ \
+    && cp -r /tmp/kde-extract/usr/lib/x86_64-linux-gnu/qt6/qml/org/kde/plasma/workspace/dialogs \
+             /usr/lib/x86_64-linux-gnu/qt6/qml/org/kde/plasma/workspace/ \
+    && mkdir -p /usr/share/plasma \
+    && cp -r /tmp/kde-extract/usr/share/plasma/look-and-feel /usr/share/plasma/ \
+    && rm -rf /tmp/kde-extract /tmp/plasma-workspace*.deb /var/lib/apt/lists/*
+#
 # The session script starts a private D-Bus session, KWin's virtual backend and
 # the portal, then runs the scenarios. Evidence lands in /evidence.
 COPY docker/kde-wayland/session.sh /usr/local/bin/session
