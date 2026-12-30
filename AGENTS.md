@@ -31,6 +31,22 @@ the binary exits 3 with an actionable message.
 - When something breaks, name the cause before changing code again. If the
   cause is unclear, say so and look it up instead of trying variations.
 
+## Long-running commands
+
+- Start commands that may take more than about 90 seconds (builds, full test
+  runs, Docker image builds, packaging, downloads, servers) directly with
+  `background: true` instead of stopping to ask the author to background them.
+  Announce the command, then check its logs/status or the completion
+  notification before reporting the result.
+- If unsure whether a command will be long, leave it in the foreground: after
+  120 s the timeout moves it to the background automatically. Do not ask for
+  confirmation.
+- Automatic status/estimate checks (periodic polling, `sleep` followed by a
+  check) always start with `background: true`; do not wait for them in the
+  foreground.
+- Use `persistent: true` only when the process must stay alive after the task
+  ends (for example a server).
+
 ## Plan progress
 
 Every plan opens with a `## Stato avanzamento` section directly after the title,
@@ -83,14 +99,17 @@ The wrapper mounts the repository into the published build image:
 - Test: `./docker/run.sh test` (fmt + clippy + tests, headless Xvfb)
 - Build: `./docker/run.sh build`
 - Debian package: `./docker/run.sh deb`
+- Debian source package: `./docker/run.sh deb-src` (pinned Debian unstable image)
 - Fedora RPM: `./docker/run.sh rpm` (pinned Fedora 42 image)
+- Fedora source RPM: `./docker/run.sh fedora-srpm` (pinned Fedora 42 image)
 - Tarball: `./docker/run.sh tarball`
 - PKGBUILD check: `./docker/run.sh pkgbuild`
 - Shell: `./docker/run.sh shell`
 - Rebuild the image: `./docker/run.sh image` (only when `docker/**` changes)
 
-The image is a GHCR package pinned by digest in `docker/image.lock`. Every
-target pulls it and never rebuilds it; only `image` builds locally.
+The images are GHCR packages pinned by digest in `docker/image.lock`,
+`docker/fedora/image.lock` and `docker/debian-sid/image.lock`. Every target
+pulls its image and never rebuilds it; only `image` builds locally.
 
 The host may have newer GTK; never rely on it for release behavior.
 

@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+snip-tux --version
+desktop-file-validate \
+    /usr/share/applications/io.github.MatteoR23.snip_tux.desktop
+appstreamcli validate --no-net \
+    /usr/share/metainfo/io.github.MatteoR23.snip_tux.metainfo.xml

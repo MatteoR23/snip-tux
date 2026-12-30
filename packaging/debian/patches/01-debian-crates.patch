@@ -1,0 +1,91 @@
+Description: Build against the Rust crates packaged in Debian unstable
+ Debian's Rust policy requires builds to use the packaged librust-*-dev
+ sources. The upstream pins predate the crate versions currently in unstable,
+ so this patch updates the direct dependencies and the two glib-unix call sites
+ required by glib 0.22. The source change should be proposed upstream at the
+ next release.
+Author: MatteoR91 <matteorosada@gmail.com>
+Forwarded: not-needed
+Last-Update: 2026-12-31
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -2,7 +2,7 @@
+ name = "snip-tux"
+ version = "0.6.0"
+ edition = "2024"
+-rust-version = "1.85"
++rust-version = "1.92"
+ license = "GPL-3.0-or-later"
+ authors = ["MatteoR91 <matteorosada@gmail.com>"]
+ description = "Lightweight screenshot and annotation tool for Linux"
+@@ -28,13 +28,14 @@
+ [dependencies]
+ anyhow = "1"
+ clap = { version = "4.6", features = ["derive"] }
+-gdk4 = { version = "0.10.3", default-features = false, features = ["v4_18"] }
+-gio = "0.21"
+-glib = "0.21"
+-gtk4 = { version = "0.10.3", default-features = false, features = ["v4_18"] }
+-image = "=0.25.9"
++gdk4 = { version = "0.11", default-features = false, features = ["v4_18"] }
++gio = "0.22"
++glib = "0.22"
++glib-unix = "0.22"
++gtk4 = { version = "0.11", default-features = false, features = ["v4_18"] }
++image = "0.25"
+ leptess = "=0.14.0"
+-libadwaita = { version = "0.8.1", default-features = false, features = ["v1_7", "gtk_v4_18"] }
++libadwaita = { version = "0.9", default-features = false, features = ["v1_7", "gtk_v4_18"] }
+ serde = { version = "1", features = ["derive"] }
+ tempfile = "3"
+ thiserror = "2"
+@@ -43,15 +44,15 @@
+ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+ 
+ [dependencies.gdk4-x11]
+-version = "0.10.3"
++version = "0.11"
+ optional = true
+ 
+ [dependencies.gdk4-wayland]
+-version = "0.10.3"
++version = "0.11"
+ optional = true
+ 
+ [dependencies.gtk4-layer-shell]
+-version = "0.7.1"
++version = "0.8"
+ optional = true
+ 
+ [dependencies.memmap2]
+@@ -73,7 +74,7 @@
+ optional = true
+ 
+ [dependencies.x11rb]
+-version = "0.14"
++version = "0.13"
+ features = ["allow-unsafe-code", "randr", "shm", "image"]
+ optional = true
+ 
+--- a/src/clipboard_owner/mod.rs
++++ b/src/clipboard_owner/mod.rs
+@@ -503,7 +503,7 @@
+             fd.as_raw_fd()
+         };
+         let owner = Rc::clone(&owner);
+-        glib::unix_fd_add_local(raw, glib::IOCondition::IN, move |_, _| {
++        glib_unix::unix_fd_add_local(raw, glib::IOCondition::IN, move |_, _| {
+             if owner.borrow_mut().dispatch() {
+                 glib::ControlFlow::Continue
+             } else {
+--- a/src/overlay/place/x11.rs
++++ b/src/overlay/place/x11.rs
+@@ -186,7 +186,7 @@
+         };
+         let raw = fd.as_raw_fd();
+         let cancel = Rc::clone(&self.cancel);
+-        let source = glib::unix_fd_add_local(raw, glib::IOCondition::IN, {
++        let source = glib_unix::unix_fd_add_local(raw, glib::IOCondition::IN, {
+             let connection = Rc::clone(connection);
+             move |_, _| {
+                 let mut pressed = false;

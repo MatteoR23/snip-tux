@@ -1,0 +1,4 @@
+version=5
+opts="filenamemangle=s%(?:.*?)?v?(\d[\d.]*)\.tar\.gz%snip-tux-$1.tar.gz%" \
+  https://github.com/MatteoR23/snip-tux/tags \
+  (?:.*?/)?v?(\d[\d.]*)\.tar\.gz

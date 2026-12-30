@@ -5,9 +5,11 @@ Release channels for 0.4:
 | Channel | Status | Notes |
 |---|---|---|
 | Debian `.deb` | released | Built in Debian 13 for the correct glibc floor |
+| Debian archive source package | prepared | `packaging/debian/`; source build and `lintian` verified; upload via Mentors/RFS is manual (see `packaging/debian/README.md`) |
 | Fedora `.rpm` | released | Built in Fedora 42; Fedora 42+; `dnf install ./...` |
+| Fedora source RPM / COPR | prepared | `packaging/fedora/`; SRPM build verified; COPR upload is manual (see `packaging/fedora/README.md`) |
 | tarball | released | Binary + assets + `install.sh`, amd64/arm64 |
-| Flatpak | built locally | Portal-first build; Flathub PR pending |
+| Flatpak | built locally | Portal-first build; Flathub PR pending (last) |
 | Arch PKGBUILD | in repository | Build with `makepkg -si`; not submitted to AUR |
 | AppImage | not planned | GTK4 bundling is large and duplicates Flatpak |
 
@@ -42,24 +44,36 @@ dconf; the user runs `gnome-extensions enable` and logs out and back in on
 Wayland. The extension is absent from the Flatpak; the Flatpak uses the native
 GNOME screenshot UI fallback through the portal.
 
+## Debian archive
+
+`packaging/debian/` describes the source package for Debian's archive and its
+Rust crate strategy. The release `.deb` remains the `cargo-deb` artifact built
+in Debian 13; Debian itself accepts only source builds with `debian/`. See
+[`debian/README.md`](debian/README.md) for the audit against unstable, the
+downstream crate patch and the ITP/Mentors/RFS steps.
+
 ## Fedora
 
-The spec lives in `packaging/rpm/snip-tux.spec`. Its `Version` comes from the
-crate version at build time (`snip_version` passed by the entrypoint), so there
-is no duplicated version to bump. The Release workflow builds it inside the
-pinned Fedora 42 container (`docker/fedora/Dockerfile`) with `rpmbuild`,
-packaging the Fedora build and the same assets as the `.deb`, and publishes
-`snip-tux-<version>-1.x86_64.rpm` (and `aarch64` when the arm64 runner is
-available). Fedora 42+ is supported: glibc 2.41 and GTK 4.18 / libadwaita 1.7
-match the Debian 13 floor. The Debian binary cannot be reused because Debian
-links `libtesseract.so.5` while Fedora's `tesseract-libs` provides
-`libtesseract.so.5.5`.
+The release spec lives in `packaging/rpm/snip-tux.spec`. Its `Version` comes
+from the crate version at build time (`snip_version` passed by the entrypoint),
+so there is no duplicated version to bump. The Release workflow builds it
+inside the pinned Fedora 42 container (`docker/fedora/Dockerfile`) with
+`rpmbuild`, packaging the Fedora build and the same assets as the `.deb`, and
+publishes `snip-tux-<version>-1.x86_64.rpm` (and `aarch64` when the arm64
+runner is available). Fedora 42+ is supported: glibc 2.41 and GTK 4.18 /
+libadwaita 1.7 match the Debian 13 floor. The Debian binary cannot be reused
+because Debian links `libtesseract.so.5` while Fedora's `tesseract-libs`
+provides `libtesseract.so.5.5`.
 
 Install with `sudo dnf install ./snip-tux-<version>-1.x86_64.rpm`. Fedora
 language packs store tessdata in `/usr/share/tesseract/tessdata`, which Snip
 Tux searches alongside the Debian and Arch paths; `TESSDATA_PREFIX` and the
-colon-separated `TESSDATA_CANDIDATES` override discovery. The RPM is not
-submitted to Fedora repositories or COPR.
+colon-separated `TESSDATA_CANDIDATES` override discovery.
+
+For COPR and the official Fedora package review, `packaging/fedora/` contains a
+source spec built from the tagged tarball with Fedora's Cargo macros and a
+reproducible vendor tarball (`./docker/run.sh fedora-srpm`). See
+[`fedora/README.md`](fedora/README.md). The release RPM above is unchanged.
 
 ## Arch
 
@@ -76,4 +90,5 @@ sandbox is portal-first: the capture uses
 `org.freedesktop.portal.Screenshot`, and the tray, autostart and clipboard
 keeper may behave differently from the native package. The release notes list
 the limits. The Release workflow updates the pinned tag and commit after every
-published release.
+published release. Flathub is planned last and requires the human review and
+submission described in `packaging/flatpak/README.md`.

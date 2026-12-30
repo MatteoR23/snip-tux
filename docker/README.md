@@ -1,21 +1,26 @@
 # Docker build environment
 
-There are two release environments, each pinned by base digest:
+There are three release/build environments, each pinned by base digest:
 
 - Debian 13 (`trixie`) for tests, release builds, `.deb` and the tarball;
+- Debian unstable (`sid`) for the Debian source package, `deb-src` and
+  `lintian`, using the Debian toolchain and the versions in unstable;
 - Fedora 42 for native RPM builds, so the binary links Fedora's runtime
-  libraries (`libtesseract.so.5.5`, not Debian's `libtesseract.so.5`).
+  libraries (`libtesseract.so.5.5`, not Debian's `libtesseract.so.5`), and for
+  the Fedora source RPM (`fedora-srpm`).
 
 They are built once by CI and published as packages:
 
 ```
 ghcr.io/matteor23/snip-tux-dev:1
+ghcr.io/matteor23/snip-tux-debian-sid-dev:1
 ghcr.io/matteor23/snip-tux-fedora-dev:1
 ```
 
 `docker/run.sh` pulls those images and **never builds them**. The tag `:1` is
-the moving tag; the exact layers are pinned by digest in `docker/image.lock`
-and `docker/fedora/image.lock`, so CI and every developer run the same images.
+the moving tag; the exact layers are pinned by digest in `docker/image.lock`,
+`docker/debian-sid/image.lock` and `docker/fedora/image.lock`, so CI and every
+developer run the same images.
 
 The Debian image provides:
 
@@ -25,20 +30,33 @@ The Debian image provides:
 - Xvfb, dbus, and openbox for headless X11 tests
 - `cargo-deb` 3.8.0
 
+The Debian unstable image provides:
+
+- Debian `cargo`/`rustc`, `debhelper`, `dh-cargo`, `dpkg-dev` and `lintian`
+- GTK 4, libadwaita and gtk4-layer-shell development headers from unstable
+- clang/libclang, tesseract/leptonica development libraries, desktop-file-utils
+  and appstream for the source package and checks
+- the direct Debian Rust crate dependencies from `debian-sid/rust-packages.txt`
+
 The Fedora image provides:
 
 - Fedora 42 GTK 4.18, libadwaita 1.7 and gtk4-layer-shell development headers
 - Rust 1.85.1 with rustfmt and clippy
-- Fedora `rpmbuild` and tesseract/leptonica development libraries for the RPM
+- Fedora `rpmbuild`, `cargo-rpm-macros`, `clang-devel`, `rpmlint`,
+  desktop-file-utils and appstream for the release RPM and the source RPM
 
 ## Layout
 
 ```
 docker/
 ├── Dockerfile          Debian 13 image, digest-pinned
-├── entrypoint.sh       targets, runs inside both containers
+├── entrypoint.sh       targets, runs inside all containers
 ├── image.lock          published Debian image pinned by digest (written by CI)
 ├── run.sh              wrapper: pulls the image, mounts the repo
+├── debian-sid/
+│   ├── Dockerfile      Debian unstable source-package image, digest-pinned
+│   ├── image.lock      published Debian sid image pinned by digest
+│   └── rust-packages.txt  direct Debian Rust crate dependencies
 └── fedora/
     ├── Dockerfile      Fedora 42 RPM image, digest-pinned
     └── image.lock      published Fedora image pinned by digest (written by CI)
@@ -51,29 +69,34 @@ docker/
 ```bash
 ./docker/run.sh test          # fmt + clippy + tests + asset validation
 ./docker/run.sh build         # release build
-./docker/run.sh deb           # .deb into dist/ (Debian image)
+./docker/run.sh deb           # .deb into dist/ (Debian 13 image)
+./docker/run.sh deb-src       # Debian source package + lintian (Debian sid image)
 ./docker/run.sh rpm           # Fedora .rpm into dist/ (Fedora image)
+./docker/run.sh fedora-srpm   # Fedora SRPM + vendor tarball (Fedora image)
 ./docker/run.sh tarball       # tarball into dist/
 ./docker/run.sh pkgbuild      # lint packaging/arch/PKGBUILD
 ./docker/run.sh check-assets  # desktop entry, AppStream, man page, icon
 ./docker/run.sh gui           # run the binary on the host X11 socket
 ./docker/run.sh doctor        # toolchain and library versions
 ./docker/run.sh shell         # interactive shell
-./docker/run.sh image         # rebuild both images locally (Dockerfile work)
+./docker/run.sh image         # rebuild all local images (Dockerfile work)
 ./docker/run.sh help          # target list
 ```
 
 Every target except `image` works offline once the image has been pulled once.
 Set `SNIP_TUX_SKIP_PULL=1` to forbid the network pull entirely. `./docker/run.sh
-image` builds `snip-tux-local:dev` and `snip-tux-local:fedora`; select them with
-`SNIP_TUX_IMAGE` and `SNIP_TUX_FEDORA_IMAGE`.
+image` builds `snip-tux-local:dev`, `snip-tux-local:fedora` and
+`snip-tux-local:debian-sid`; select them with `SNIP_TUX_IMAGE`,
+`SNIP_TUX_FEDORA_IMAGE` and `SNIP_TUX_DEBIAN_SID_IMAGE`.
 
 ## How the wrapper works
 
 - **Image.** Pulled from GHCR as `name@sha256:...`, the reference in
-  `docker/image.lock` (or `docker/fedora/image.lock` for `rpm`).
-  `SNIP_TUX_IMAGE` / `SNIP_TUX_FEDORA_IMAGE` override the reference and are
-  used verbatim, never pulled: that is how local builds are selected.
+  `docker/image.lock` (or `docker/fedora/image.lock` for `rpm`/`fedora-srpm`,
+  `docker/debian-sid/image.lock` for `deb-src`). `SNIP_TUX_IMAGE`,
+  `SNIP_TUX_FEDORA_IMAGE` and `SNIP_TUX_DEBIAN_SID_IMAGE` override the
+  reference and are used verbatim, never pulled: that is how local builds are
+  selected.
 - **Identity.** The image carries one fixed user; `run.sh` passes
   `--user "$(id -u):$(id -g)"` so files written into the bind mount belong to
   you. No image rebuild is needed for a different user or machine.
@@ -93,18 +116,19 @@ image` builds `snip-tux-local:dev` and `snip-tux-local:fedora`; select them with
 
 ## Publishing
 
-`.github/workflows/image.yml` owns both packages:
+`.github/workflows/image.yml` owns all three packages:
 
-- a pull request touching either Dockerfile builds it for amd64 without pushing;
+- a pull request touching a Dockerfile builds it for amd64 without pushing;
 - a push to `main` builds `linux/amd64` and `linux/arm64` and pushes `:1` and
-  `:sha-<commit>` for both images;
-- the `verify` job runs the whole test suite on the Debian digest and
-  `verify-fedora` builds the RPM with the Fedora digest. An untested image is
-  never pinned;
-- the `pin` job commits `docker/image.lock` and `docker/fedora/image.lock` with
-  the manifest digests (`chore(docker): pin image digests`) and dispatches CI on
-  that commit, because a push made with `GITHUB_TOKEN` does not trigger
-  workflows by itself.
+  `:sha-<commit>` for all images;
+- the `verify` job runs the whole test suite on the Debian digest,
+  `verify-fedora` builds the RPM and SRPM with the Fedora digest, and
+  `verify-debian-sid` builds the Debian source package with the Debian sid
+  digest. An untested image is never pinned;
+- the `pin` job commits `docker/image.lock`, `docker/fedora/image.lock` and
+  `docker/debian-sid/image.lock` with the manifest digests
+  (`chore(docker): pin image digests`) and dispatches CI on that commit,
+  because a push made with `GITHUB_TOKEN` does not trigger workflows by itself.
 
 The package is public without any manual step: a package linked to a public
 repository inherits its visibility, and the OCI `source` label in the workflow

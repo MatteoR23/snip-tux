@@ -2,23 +2,23 @@
 
 ## Stato avanzamento
 
-- Stato: pronto
-- Avanzamento: 0/8 passi (0%)
-- Ultimo aggiornamento: 2026-12-30 2343
-- In corso: —
+- Stato: in corso
+- Avanzamento: 3/8 passi (38%)
+- Ultimo aggiornamento: 2026-12-31 0054
+- In corso: G1 — Documentazione, tooling e verifica finale
 - Bloccato da: —
-- Prossima azione: attendere l'ok esplicito dell'autore al piano
+- Prossima azione: committare e pushare il branch `distro-channels`
 
 | Passo | Stato |
 |---|---|
-| D1 — Debian: audit Policy, sezione e crate Rust | da fare |
-| D2 — Debian: pacchetto sorgente, build e lintian | da fare |
+| D1 — Debian: audit Policy, sezione e crate Rust | fatto |
+| D2 — Debian: pacchetto sorgente, build e lintian | fatto |
 | D3 — Debian: ITP, firma, Mentors e RFS | da fare |
-| F1 — Fedora: spec sorgente, SRPM e COPR | da fare |
+| F1 — Fedora: spec sorgente, SRPM e COPR | fatto |
 | F2 — Fedora: audit dipendenze e review ufficiale | da fare |
 | L1 — Flathub: audit, linter e build conforme | da fare |
 | L2 — Flathub: riscrittura umana e PR | da fare |
-| G1 — Documentazione, tooling e verifica finale | da fare |
+| G1 — Documentazione, tooling e verifica finale | in corso |
 
 - Data: 2026-12-30
 - Timebox: 4-6 sessioni, oltre ai tempi di review esterni
@@ -57,9 +57,11 @@ prepara, costruisce e verifica tutto il materiale; le azioni esterne restano
 all'autore e sono tracciate nei passi D3, F2 e L2.
 
 Non cambiano in questa fase: app ID, API floor GTK 4.18 / libadwaita 1.7,
-versione Rust 1.85.1, dipendenze del crate e pin delle crate. Il codice
+versione Rust 1.85.1 e pin delle crate nel repository upstream. Il codice
 applicativo viene toccato solo se un requisito di packaging lo rende
-indispensabile, con test e senza regressioni.
+indispensabile, con test e senza regressioni. Per Debian il source package
+può applicare un patch di adattamento alle crate di unstable, documentato e
+limitato alla build Debian.
 
 ## Decisioni
 
@@ -67,12 +69,14 @@ indispensabile, con test e senza regressioni.
 |---|---|---|
 | Sezione Debian | Target `main`; `contrib` solo se emerge una dipendenza da pacchetti fuori da `main` o se l'autore motiva esplicitamente la scelta | La Policy 2.2.3 riserva `contrib` ai pacchetti che richiedono software fuori da `main`. `gtk4`, `libadwaita`, `gtk4-layer-shell`, `tesseract` e `leptonica` sono in `main` (trixie e forky/sid), quindi oggi `contrib` non è giustificato e verrebbe rifiutato o ricollocato |
 | Sorgenti Rust Debian | Usare `dh-cargo` e le crate Debian da unstable; nessun binario precompilato e nessun download in build; le crate mancanti si confezionano separatamente con `debcargo`/team Rust, oppure si concorda con lo sponsor prima di qualsiasi vendor | La Debian Rust Packaging Policy impone di costruire dalle versioni impacchettate delle crate. `Cargo.lock` ha 269 package: serve un audit preliminare e il lavoro può richiedere ITP di crate aggiuntive |
-| Posizione packaging Debian | Tenere i file in `packaging/debian/` e stagionarli come `debian/` alla radice di una copia sorgente ricavata dal tag; aggiungere il target `deb-src` | Non si aggiunge `debian/` all'albero upstream; il source package resta `3.0 (quilt)` standard e ricostruibile dal tag |
+| Posizione packaging Debian | Tenere i file in `packaging/debian/` e stagionarli come `debian/` alla radice di una copia sorgente ricavata dal tag; aggiungere il target `deb-src` con orig tarball generato dal tag | Non si aggiunge `debian/` all'albero upstream; il source package resta `3.0 (quilt)` standard e ricostruibile dal tag |
+| Adattamento crate Debian | `debian/patches/01-debian-crates.patch` aggiorna i pin diretti alle versioni in unstable (`gtk4`/`gdk4` 0.11, `libadwaita` 0.9, `gio`/`glib` 0.22 + `glib-unix`, `gtk4-layer-shell` 0.8, `image` 0.25, `x11rb` 0.13, Rust 1.92) e sposta le due chiamate a `glib_unix::unix_fd_add_local` | Verifica del 2026-12-31: con queste versioni il codice compila in Debian sid e passano 222 test; il patch resta downstream finché l'autore non decide di aggiornare i pin upstream. Le crate Debian non richiedono vendor |
+| Verifica ultime crate | Eseguita in albero temporaneo: `cargo check --all-features` e `cargo test --all-features` (222 test) verdi in Debian sid con Rust 1.99.1 e le versioni sopra | Risponde alla richiesta dell'autore di verificare la compatibilità con le versioni più recenti prima di aggiornare i pin |
 | Ambiente Debian | Nuova immagine Debian unstable (sid) digest-pinnata in `docker/debian-sid/` per `deb-src` e `lintian`; l'immagine Debian 13 resta quella di test e release | Il pacchetto va in unstable e le crate Debian richieste (per esempio `librust-gtk4-dev` 0.10.3) non sono in trixie; così non si alza il floor degli artefatti di release |
 | Canali Fedora | Tenere `packaging/rpm/snip-tux.spec` per l'RPM binario di release e aggiungere `packaging/fedora/snip-tux.spec` sorgente per COPR e review ufficiale | Non si rompe il canale release già pubblicato; lo spec sorgente rispetta il divieto Fedora di binari precompilati e le linee guida di packaging |
 | Sorgenti Rust Fedora | Partire da `rust2rpm --path`/`cargo2rpm`; preferire le crate già in Fedora; se necessario usare un vendor tarball dichiarato con `%cargo_prep -v`, `%cargo_vendor_manifest`, `Provides: bundled(crate(...))` e `License` SPDX completo | 269 crate rendono impossibile presumere che tutte siano già in Fedora; COPR può fare da staging, mentre la review ufficiale richiede che ogni bundling sia dichiarato e giustificato |
 | COPR e Fedora ufficiale | COPR è il primo canale operativo per Fedora; la review ufficiale Bugzilla resta l'obiettivo successivo con lo stesso SRPM | COPR dà subito un repository dnf installabile e serve anche come URL pubblico per spec/SRPM nella review |
-| Flathub e policy AI | L'agente esegue solo audit tecnico, linter e verifiche; non apre la PR né scrive descrizioni, commenti o il manifest finale. La riscrittura del manifest/README e l'apertura della PR dal browser sono dell'autore, con disclosure dell'assistenza AI | Policy Generative AI di Flathub: vietati manifest generati da AI, PR/commenti automatizzati da AI e mancata disclosure |
+| Flathub e policy AI | L'agente esegue solo audit tecnico, linter e verifiche; non apre la PR né scrive descrizioni, commenti o il manifest finale. La riscrittura del manifest/README e l'apertura della PR dal browser sono dell'autore, con disclosure dell'assistenza AI. Flathub è rinviato per ultimo su richiesta dell'autore | Policy Generative AI di Flathub: vietati manifest generati da AI, PR/commenti automatizzati da AI e mancata disclosure |
 | Pin Flatpak e sorgenti | Allineare il manifest al tag/commit della release corrente e verificare che `cargo-sources.json` corrisponda a `Cargo.lock`; il controllo va reso ripetibile nei test/tooling, senza modificare il manifest al posto dell'autore | Oggi il file risulta ancora fermo a `v0.5.0` mentre la release corrente è `0.6.0`; un manifest non allineato o sorgenti mancanti fa fallire la build offline |
 
 ## Precondizioni
@@ -85,8 +89,10 @@ indispensabile, con test e senza regressioni.
 - Dopo eventuali modifiche a `docker/**`, il workflow Image pubblica e pinna i
   nuovi digest; in locale si può usare l'immagine locale e la variabile di
   override prevista da `docker/run.sh`.
-- Non si cambiano app ID, floor GTK/libadwaita, dipendenze crate o pin; ogni
-  richiesta di modifica a questi elementi va prima concordata con l'autore.
+- Non si cambiano nel repository upstream app ID, floor GTK/libadwaita,
+  dipendenze crate o pin; ogni richiesta di modifica a questi elementi va
+  prima concordata con l'autore. Il patch Debian di adattamento alle crate di
+  unstable è limitato al source package.
 
 ## Passi operativi
 
@@ -118,6 +124,15 @@ indispensabile, con test e senza regressioni.
 - **Esito atteso.** Sezione e fattibilità documentate; elenco crate mancanti
   noto; scheletro `packaging/debian/` completo e allineato agli asset di
   release.
+- **Esito (2026-12-31).** Sezione `main` documentata. Audit di unstable: 138
+  crate esatte, 14 compatibili, 33 più vecchie, 61 incompatibili, 22 mancanti
+  (quasi tutte Windows/wasm/target-only). Verifica in albero temporaneo con le
+  versioni unstable (`gtk4`/`gdk4` 0.11.5, `libadwaita` 0.9.2, `gio`/`glib`
+  0.22 + `glib-unix` 0.22, `gtk4-layer-shell` 0.8.1, `image` 0.25.10, `x11rb`
+  0.13.2, Rust 1.99.1): `cargo check --all-features` e
+  `cargo test --all-features` verdi (222 test). Le due chiamate
+  `glib::unix_fd_add_local` diventano `glib_unix::unix_fd_add_local`; il patch
+  downstream è in `packaging/debian/patches/01-debian-crates.patch`.
 
 ### D2 — Debian: pacchetto sorgente, build e lintian
 
@@ -139,6 +154,15 @@ indispensabile, con test e senza regressioni.
   funzionare e non venga sostituito da questo flusso.
 - **Esito atteso.** Source package Debian riproducibile e lintian pulito,
   costruito in sid senza rete, pronto per la firma e l'upload.
+- **Esito (2026-12-31).** Immagine Debian unstable costruita in locale e
+  ridotta alle sole 24 crate dirette (`docker/debian-sid/rust-packages.txt`);
+  `./docker/run.sh deb-src` costruisce offline il source package `3.0 (quilt)`
+  e supera i 222 test. `lintian --fail-on error` non segnala errori; resta solo
+  `initial-upload-closes-no-bugs`, rinviato all'ITP in D3. Verificati
+  installazione del `.deb` in container sid pulito, smoke test, `--doctor`,
+  asset, OCR eng/ita, `Built-Using`/`Static-Built-Using` e copia di
+  `snip-tux-dbgsym` in `dist/` per `dput mentors`. Il target `deb` di release
+  (`cargo-deb`) e `./docker/run.sh test` restano verdi.
 
 ### D3 — Debian: ITP, firma, Mentors e RFS
 
@@ -161,7 +185,7 @@ indispensabile, con test e senza regressioni.
   `Source0` tarball del tag (checksum verificato), eventuale vendor tarball
   riproducibile, `BuildRequires` Fedora (`gtk4-devel`, `libadwaita-devel`,
   `gtk4-layer-shell-devel`, `tesseract-devel`, `leptonica-devel`, `clang`,
-  `libclang-devel`, `pkgconf-pkg-config`, `desktop-file-utils`, `appstream`,
+  `clang-devel`, `pkgconf-pkg-config`, `desktop-file-utils`, `appstream`,
   macro Rust necessarie), `%build` con i macro Cargo e i flag Fedora, `%install`
   con gli stessi asset del pacchetto di release, `%check` con validazione
   desktop/metainfo, `%files` con `%license`/`%doc` e dipendenze automatiche
@@ -180,6 +204,12 @@ indispensabile, con test e senza regressioni.
   i comandi `copr-cli`/web per caricare spec e sorgenti.
 - **Esito atteso.** SRPM Fedora sorgente che compila in ambiente Fedora pulito,
   pronto per COPR e review ufficiale.
+- **Esito (2026-12-31).** `packaging/fedora/snip-tux.spec` genera
+  `snip-tux-0.6.0-1.fc42.src.rpm` con vendor tarball riproducibile;
+  `rpmbuild --rebuild` in Fedora 42 pulito compila, esegue `%check`
+  (desktop, AppStream e `snip-tux --version`), dichiara i `Provides:
+  bundled(crate(...))` e le dipendenze automatiche di sistema. `rpmlint`
+  sullo spec e sull'SRPM riporta 0 errori e 0 warning.
 
 ### F2 — Fedora: audit dipendenze e review ufficiale
 
@@ -259,14 +289,14 @@ indispensabile, con test e senza regressioni.
 
 ## Criteri di accettazione
 
-- [ ] D1: sezione Debian conforme alla Policy documentata (`main` salvo
+- [x] D1: sezione Debian conforme alla Policy documentata (`main` salvo
       dipendenza non-main) e audit delle crate Rust in unstable completato.
-- [ ] D2: `packaging/debian/` genera un source package `3.0 (quilt)` dai
+- [x] D2: `packaging/debian/` genera un source package `3.0 (quilt)` dai
       sorgenti, costruito in Debian sid senza rete, con `lintian` senza errori
       e autopkgtest minimo verde; il `.deb` di release resta invariato.
 - [ ] D3: materiale ITP/RFS e comandi di firma/upload documentati; a valle
       dell'azione dell'autore, pacchetto firmato su Mentors e RFS aperta.
-- [ ] F1: `packaging/fedora/snip-tux.spec` costruisce un SRPM dai sorgenti in
+- [x] F1: `packaging/fedora/snip-tux.spec` costruisce un SRPM dai sorgenti in
       Fedora 42/rawhide, senza binari precompilati, con dipendenze, licenze e
       eventuale bundling dichiarati; il target RPM di release resta invariato.
 - [ ] F2: audit crate completato, build COPR verde per Fedora 42+/rawhide e
