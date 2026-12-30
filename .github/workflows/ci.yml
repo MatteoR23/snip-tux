@@ -210,3 +210,49 @@ jobs:
         with:
           path: .docker-target/release
           key: ${{ steps.release-target.outputs.cache-primary-key }}
+
+  # The cache service is append-only for workflows: old generations of our
+  # keys stay until the 10 GB budget forces eviction. Prune them on main only
+  # after the jobs that save the current generations have succeeded.
+  prune-caches:
+    name: prune obsolete caches
+    needs: [test, build-amd64, build-arm64]
+    if: >-
+      always() && github.ref == 'refs/heads/main' &&
+      needs.test.result == 'success' && needs.build-amd64.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Delete obsolete action caches
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          KEEP_LOCK: ${{ hashFiles('Cargo.lock') }}
+          KEEP_SUFFIX: ${{ hashFiles('docker/image.lock', 'rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/${REPO}/actions/caches?per_page=100" \
+            --jq '.actions_caches[] | [.id, .key, .ref] | @tsv' |
+            while IFS=$'\t' read -r id key ref; do
+              obsolete=0
+              case "${key}" in
+                cargo-amd64-*|cargo-arm64-*)
+                  obsolete=1
+                  ;;
+                cargo-registry-*)
+                  [[ "${key}" == "cargo-registry-${KEEP_LOCK}" ]] || obsolete=1
+                  ;;
+                debug-target-*|release-target-*)
+                  [[ "${key}" == *-"${KEEP_SUFFIX}" ]] || obsolete=1
+                  ;;
+              esac
+              if (( obsolete )); then
+                echo "deleting ${key} (${ref})"
+                gh cache delete "${id}"
+              fi
+            done
