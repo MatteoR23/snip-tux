@@ -34,6 +34,8 @@ FILES = {
     "data/snip-tux.1": '.TH SNIP-TUX 1 "2026-12-29" "snip-tux 0.4.3" "User Commands"\n',
     "README.md": "tar xf snip-tux-0.4.3-linux-x86_64.tar.gz\n",
     "docs/install.md": "sudo apt install ./snip-tux_0.4.3-1_amd64.deb\n",
+    "docs/faq.md": "## Is 0.4.3 stable?\n",
+    "docs/platform-support.md": "| GNOME Wayland | 0.4.3 beta* |\n",
     "docs/index.html": "cd snip-tux-0.4.3-linux-x86_64\n",
     "docs/launch/press-kit.md": "| Version | 0.4.3 public beta |\n",
     "docs/launch/copy.md": "> 0.4.3 is a public beta.\n",
@@ -145,6 +147,8 @@ class ReleaseToolTest(unittest.TestCase):
         self.assertIn('<release version="0.4.3"', metainfo)
         self.assertIn('"snip-tux 0.4.4"', (repo / "data/snip-tux.1").read_text())
         self.assertIn("snip-tux-0.4.4-linux-x86_64", (repo / "README.md").read_text())
+        self.assertIn("## Is 0.4.4 stable?", (repo / "docs/faq.md").read_text())
+        self.assertIn("0.4.4 beta*", (repo / "docs/platform-support.md").read_text())
         self.assertIn("0.4.4 public beta", (repo / "docs/launch/press-kit.md").read_text())
         self.assertTrue((repo / "docs/releases/0.4.4.md").exists())
         self.assertIn("drop the old flag", (repo / "docs/releases/0.4.4.md").read_text())

@@ -36,6 +36,8 @@ GROUP_ORDER = ["Features", "Fixes", "Performance", "Reverts", "Breaking changes"
 VERSIONED_DOCS = [
     "README.md",
     "docs/install.md",
+    "docs/faq.md",
+    "docs/platform-support.md",
     "docs/index.html",
     "docs/launch/press-kit.md",
     "docs/launch/copy.md",
