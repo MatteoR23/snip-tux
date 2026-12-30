@@ -30,6 +30,17 @@ const PORTAL_NAME: &str = "org.freedesktop.portal.Desktop";
 const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
 const SCREENSHOT_INTERFACE: &str = "org.freedesktop.portal.Screenshot";
 const REQUEST_INTERFACE: &str = "org.freedesktop.portal.Request";
+const PERMISSION_STORE_NAME: &str = "org.freedesktop.impl.portal.PermissionStore";
+const PERMISSION_STORE_PATH: &str = "/org/freedesktop/impl/portal/PermissionStore";
+const PERMISSION_STORE_INTERFACE: &str = "org.freedesktop.impl.portal.PermissionStore";
+const SCREENSHOT_PERMISSION_TABLE: &str = "screenshot";
+const SCREENSHOT_PERMISSION_ID: &str = "screenshot";
+
+/// The user denied the screenshot permission dialog. This is a clean cancel,
+/// not an error to show to the user.
+#[derive(Debug, thiserror::Error)]
+#[error("the screenshot permission was denied")]
+pub struct ScreenshotDenied;
 
 /// How long the portal may take before the request is abandoned.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -236,6 +247,13 @@ impl PortalSource {
         let token = format!("snip_tux_{}", self.next_token);
         self.next_token += 1;
 
+        // xdg-desktop-portal stores a denied dialog as a permanent "no". The
+        // user asked to be prompted again on the next launch, so clear only
+        // that denial before asking.
+        if screenshot_permission_denied(&self.connection) {
+            let _ = clear_screenshot_permission(&self.connection);
+        }
+
         let sender = self
             .connection
             .unique_name()
@@ -327,8 +345,77 @@ impl PortalSource {
         let Some(response) = response.borrow_mut().take() else {
             bail!("the screenshot request ended without a response");
         };
-        parse_response(&response)
+        match parse_response(&response) {
+            Ok(uri) => Ok(uri),
+            Err(error) => {
+                if screenshot_permission_denied(&self.connection) {
+                    // Denial is stored as "no" by the portal; remove it so the
+                    // next launch asks again instead of failing silently.
+                    let _ = clear_screenshot_permission(&self.connection);
+                    Err(ScreenshotDenied.into())
+                } else {
+                    Err(error)
+                }
+            }
+        }
     }
+}
+
+/// Whether the screenshot permission for this app is stored as denied.
+fn screenshot_permission_denied(connection: &gio::DBusConnection) -> bool {
+    let parameters = (
+        SCREENSHOT_PERMISSION_TABLE,
+        SCREENSHOT_PERMISSION_ID,
+        crate::app::APP_ID,
+    )
+        .to_variant();
+    let reply = connection.call_sync(
+        Some(PERMISSION_STORE_NAME),
+        PERMISSION_STORE_PATH,
+        PERMISSION_STORE_INTERFACE,
+        "GetPermission",
+        Some(&parameters),
+        None,
+        gio::DBusCallFlags::NONE,
+        1000,
+        gio::Cancellable::NONE,
+    );
+    let Ok(reply) = reply else {
+        return false;
+    };
+    let permissions = reply
+        .child_value(0)
+        .get::<Vec<String>>()
+        .unwrap_or_default();
+    is_denied_permission(&permissions)
+}
+
+fn is_denied_permission(permissions: &[String]) -> bool {
+    permissions.iter().any(|permission| permission == "no")
+}
+
+/// Remove the stored screenshot permission so the portal asks again.
+fn clear_screenshot_permission(connection: &gio::DBusConnection) -> Result<()> {
+    let parameters = (
+        SCREENSHOT_PERMISSION_TABLE,
+        SCREENSHOT_PERMISSION_ID,
+        crate::app::APP_ID,
+    )
+        .to_variant();
+    connection
+        .call_sync(
+            Some(PERMISSION_STORE_NAME),
+            PERMISSION_STORE_PATH,
+            PERMISSION_STORE_INTERFACE,
+            "DeletePermission",
+            Some(&parameters),
+            None,
+            gio::DBusCallFlags::NONE,
+            1000,
+            gio::Cancellable::NONE,
+        )
+        .context("clearing the screenshot permission")?;
+    Ok(())
 }
 
 impl PixelSource for PortalSource {
@@ -701,6 +788,14 @@ mod tests {
                 .and_then(|value| value.get::<bool>()),
             Some(true)
         );
+    }
+
+    #[test]
+    fn stored_permissions_detect_denial() {
+        assert!(is_denied_permission(&["no".to_owned()]));
+        assert!(!is_denied_permission(&["yes".to_owned()]));
+        assert!(!is_denied_permission(&["ask".to_owned()]));
+        assert!(!is_denied_permission(&[]));
     }
 
     #[test]
