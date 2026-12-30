@@ -9,10 +9,8 @@ rectangle/window/fullscreen/freeform selection, annotations and OCR.
 Written in Rust with GTK4 and libadwaita, with no Electron, Qt or Python
 runtime.
 
-> **0.5 is a public beta.** X11 is covered by the headless test suite; Wayland
-> is exercised by container harnesses and the GNOME extension is verified on
-> GNOME Shell 51.2. Real-session feedback is what the project needs now. See
-> [platform support](docs/platform-support.md) for the exact limits.
+> **0.5 is a public beta.** See [platform support](docs/platform-support.md) for
+> the exact limits.
 
 <p align="center">
   <img src="docs/assets/demo.gif" alt="Snip Tux: overlay, selection, editor and highlight" width="80%">
