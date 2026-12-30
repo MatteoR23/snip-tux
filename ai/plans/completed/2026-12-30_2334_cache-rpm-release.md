@@ -2,17 +2,17 @@
 
 ## Stato avanzamento
 
-- Stato: pronto
-- Avanzamento: 0/2 passi (0%)
-- Ultimo aggiornamento: 2026-12-30 2334
+- Stato: completato
+- Avanzamento: 2/2 passi (100%)
+- Ultimo aggiornamento: 2026-12-30 2335
 - In corso: —
 - Bloccato da: —
-- Prossima azione: attendere l'ok dell'autore al piano
+- Prossima azione: —
 
 | Passo | Stato |
 |---|---|
-| C1 — Cache target Fedora in Release e prune CI | da fare |
-| C2 — Verifica e chiusura | da fare |
+| C1 — Cache target Fedora in Release e prune CI | fatto |
+| C2 — Verifica e chiusura | fatto |
 
 - Data: 2026-12-30
 - Timebox: 1 sessione
@@ -79,12 +79,31 @@ Fedora quando la cache delle dipendenze è già disponibile per il `.deb`.
 
 ## Criteri di accettazione
 
-- [ ] Release ripristina il target `.docker-target/fedora/release` per RPM su
+- [x] Release ripristina il target `.docker-target/fedora/release` per RPM su
       amd64 e arm64.
-- [ ] La cache Fedora viene salvata su `main` quando manca, senza salvataggi
+- [x] La cache Fedora viene salvata su `main` quando manca, senza salvataggi
       duplicati sul cache hit.
-- [ ] `prune-caches` conserva la generazione Fedora corrente e continua a
+- [x] `prune-caches` conserva la generazione Fedora corrente e continua a
       rimuovere quelle obsolete.
-- [ ] Workflow YAML validi, action pinnate invariate, nessuna modifica a codice
+- [x] Workflow YAML validi, action pinnate invariate, nessuna modifica a codice
       Rust o dipendenze.
-- [ ] Piano aggiornato e spostato in `ai/plans/completed/`.
+- [x] Piano aggiornato e spostato in `ai/plans/completed/`.
+
+## Esito (2026-12-30 2335)
+
+- **C1 — fatto.** In `.github/workflows/release.yml` i job `packages-amd64` e
+  `packages-arm64` ripristinano e salvano `.docker-target/fedora/release` con
+  chiave `release-target-fedora-${arch}-${hash(docker/fedora/image.lock,
+  rust-toolchain.toml)}-${hash(Cargo.lock)}`; salvano su cache miss solo su
+  `main`. Aggiunto anche il save del target Debian, utile perché il merge di
+  una PR di release non esegue CI e quindi non popola la nuova generazione.
+  In `.github/workflows/ci.yml` `prune-caches` calcola
+  `KEEP_FEDORA_SUFFIX` e riconosce `release-target-fedora-*` prima di
+  `release-target-*`, conservando la generazione corrente e rimuovendo le
+  vecchie.
+- **C2 — fatto.** YAML validato con `yaml.safe_load`, action verificate pinnate
+  a SHA completo, path e chiavi confrontati con `docker/run.sh` `rpm`
+  (`.docker-target/fedora/release`), logica di prune verificata con chiavi
+  simulate (Debian/Fedora correnti conservate, obsolete eliminate). Nessuna
+  modifica a codice Rust o dipendenze. La prima release dopo il merge scalda
+  la cache Fedora; le successive la riusano.

@@ -135,20 +135,44 @@ jobs:
           key: cargo-registry-${{ hashFiles('Cargo.lock') }}
           restore-keys: cargo-registry-
 
-      # Read-only: tag caches are isolated per tag, while main's cache is
-      # readable from every tag and already holds the compiled dependencies.
+      # main's cache is readable from every tag and already holds the compiled
+      # dependencies. A missing generation is saved below so later releases
+      # reuse it.
       - name: Restore release target cache
+        id: release-target
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: .docker-target/release
           key: release-target-${{ runner.arch }}-${{ hashFiles('docker/image.lock', 'rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: release-target-${{ runner.arch }}-${{ hashFiles('docker/image.lock', 'rust-toolchain.toml') }}-
 
+      - name: Restore Fedora release target cache
+        id: fedora-target
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .docker-target/fedora/release
+          key: release-target-fedora-${{ runner.arch }}-${{ hashFiles('docker/fedora/image.lock', 'rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: release-target-fedora-${{ runner.arch }}-${{ hashFiles('docker/fedora/image.lock', 'rust-toolchain.toml') }}-
+
       - name: Build packages
         run: |
           ./docker/run.sh deb
           ./docker/run.sh rpm
           ./docker/run.sh tarball
+
+      - name: Save release target cache
+        if: success() && github.ref == 'refs/heads/main' && steps.release-target.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .docker-target/release
+          key: ${{ steps.release-target.outputs.cache-primary-key }}
+
+      - name: Save Fedora release target cache
+        if: success() && github.ref == 'refs/heads/main' && steps.fedora-target.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .docker-target/fedora/release
+          key: ${{ steps.fedora-target.outputs.cache-primary-key }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -185,20 +209,44 @@ jobs:
           key: cargo-registry-${{ hashFiles('Cargo.lock') }}
           restore-keys: cargo-registry-
 
-      # Read-only: tag caches are isolated per tag, while main's cache is
-      # readable from every tag and already holds the compiled dependencies.
+      # main's cache is readable from every tag and already holds the compiled
+      # dependencies. A missing generation is saved below so later releases
+      # reuse it.
       - name: Restore release target cache
+        id: release-target
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: .docker-target/release
           key: release-target-${{ runner.arch }}-${{ hashFiles('docker/image.lock', 'rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: release-target-${{ runner.arch }}-${{ hashFiles('docker/image.lock', 'rust-toolchain.toml') }}-
 
+      - name: Restore Fedora release target cache
+        id: fedora-target
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .docker-target/fedora/release
+          key: release-target-fedora-${{ runner.arch }}-${{ hashFiles('docker/fedora/image.lock', 'rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: release-target-fedora-${{ runner.arch }}-${{ hashFiles('docker/fedora/image.lock', 'rust-toolchain.toml') }}-
+
       - name: Build packages
         run: |
           ./docker/run.sh deb
           ./docker/run.sh rpm
           ./docker/run.sh tarball
+
+      - name: Save release target cache
+        if: success() && github.ref == 'refs/heads/main' && steps.release-target.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .docker-target/release
+          key: ${{ steps.release-target.outputs.cache-primary-key }}
+
+      - name: Save Fedora release target cache
+        if: success() && github.ref == 'refs/heads/main' && steps.fedora-target.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .docker-target/fedora/release
+          key: ${{ steps.fedora-target.outputs.cache-primary-key }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
