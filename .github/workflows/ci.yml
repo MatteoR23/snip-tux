@@ -32,6 +32,9 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # CI builds are one-shot: incremental compilation only bloats the target and
+  # slows clean builds down. Local runs keep Cargo's default.
+  CARGO_INCREMENTAL: "0"
 
 jobs:
   test:
@@ -48,12 +51,31 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Cache cargo registry
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      # The registry is shared by every job and architecture; only this job
+      # saves it, so parallel jobs never race and PRs/branches never add entries.
+      - name: Restore cargo registry cache
+        id: cargo-registry
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/snip-tux-docker/cargo
-          key: cargo-amd64-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-amd64-
+          key: cargo-registry-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-registry-
+
+      # Compile once, reuse the dependency artifacts across runs; incremental
+      # and example binaries are deliberately left out to keep the cache small.
+      - name: Prepare debug target cache directories
+        run: mkdir -p .docker-target/debug/deps .docker-target/debug/build .docker-target/debug/.fingerprint
+
+      - name: Restore debug target cache
+        id: debug-target
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            .docker-target/debug/deps
+            .docker-target/debug/build
+            .docker-target/debug/.fingerprint
+          key: debug-target-${{ runner.arch }}-${{ hashFiles('docker/image.lock', 'rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: debug-target-${{ runner.arch }}-${{ hashFiles('docker/image.lock', 'rust-toolchain.toml') }}-
 
       # Pulls the digest-pinned image from docker/image.lock and prints the
       # toolchain, so a broken pin fails here rather than mid-build.
@@ -63,6 +85,23 @@ jobs:
       # fmt, clippy (all features), unit tests, asset validation.
       - name: Test
         run: ./docker/run.sh test
+
+      - name: Save debug target cache
+        if: success() && github.ref == 'refs/heads/main' && steps.debug-target.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            .docker-target/debug/deps
+            .docker-target/debug/build
+            .docker-target/debug/.fingerprint
+          key: ${{ steps.debug-target.outputs.cache-primary-key }}
+
+      - name: Save cargo registry cache
+        if: success() && github.ref == 'refs/heads/main' && steps.cargo-registry.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/snip-tux-docker/cargo
+          key: ${{ steps.cargo-registry.outputs.cache-primary-key }}
 
   apt-repo:
     name: apt repository / test
@@ -102,12 +141,12 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Cache cargo registry
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      - name: Restore cargo registry cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/snip-tux-docker/cargo
-          key: cargo-amd64-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-amd64-
+          key: cargo-registry-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-registry-
 
       - name: Restore release target cache
         id: release-target
@@ -121,7 +160,7 @@ jobs:
         run: ./docker/run.sh build
 
       - name: Save release target cache
-        if: success() && github.ref == 'refs/heads/main'
+        if: success() && github.ref == 'refs/heads/main' && steps.release-target.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: .docker-target/release
@@ -145,12 +184,12 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Cache cargo registry
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      - name: Restore cargo registry cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/snip-tux-docker/cargo
-          key: cargo-arm64-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-arm64-
+          key: cargo-registry-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-registry-
 
       - name: Restore release target cache
         id: release-target
@@ -166,7 +205,7 @@ jobs:
         run: ./docker/run.sh build
 
       - name: Save release target cache
-        if: success() && github.ref == 'refs/heads/main'
+        if: success() && github.ref == 'refs/heads/main' && steps.release-target.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: .docker-target/release
