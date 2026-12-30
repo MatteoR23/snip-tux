@@ -234,6 +234,7 @@ jobs:
           REPO: ${{ github.repository }}
           KEEP_LOCK: ${{ hashFiles('Cargo.lock') }}
           KEEP_SUFFIX: ${{ hashFiles('docker/image.lock', 'rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          KEEP_FEDORA_SUFFIX: ${{ hashFiles('docker/fedora/image.lock', 'rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
         run: |
           set -euo pipefail
           gh api --paginate "repos/${REPO}/actions/caches?per_page=100" \
@@ -246,6 +247,9 @@ jobs:
                   ;;
                 cargo-registry-*)
                   [[ "${key}" == "cargo-registry-${KEEP_LOCK}" ]] || obsolete=1
+                  ;;
+                release-target-fedora-*)
+                  [[ "${key}" == *-"${KEEP_FEDORA_SUFFIX}" ]] || obsolete=1
                   ;;
                 debug-target-*|release-target-*)
                   [[ "${key}" == *-"${KEEP_SUFFIX}" ]] || obsolete=1
