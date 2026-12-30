@@ -27,3 +27,14 @@ export function frameHeader(width, height, stride) {
         ...u32(stride, 'stride'),
     ]);
 }
+
+// Begin() takes the caller PID in a single-element parameter array: GJS
+// passes async D-Bus method arguments already unpacked.
+export function beginPid(params) {
+    if (!Array.isArray(params) || params.length !== 1)
+        throw new TypeError('Begin expects one argument');
+    const [pid] = params;
+    if (!Number.isInteger(pid) || pid <= 0)
+        throw new RangeError(`invalid caller pid: ${pid}`);
+    return pid;
+}

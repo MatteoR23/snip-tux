@@ -1,7 +1,7 @@
 // Headless tests for the pure GNOME extension modules.
 // Run with: gjs -m tests/gnome-extension.test.js
 
-import {FRAME_MAGIC, PROTOCOL_VERSION, frameHeader} from '../data/gnome-shell/snip-tux@matteor23.github.io/protocol.js';
+import {FRAME_MAGIC, PROTOCOL_VERSION, beginPid, frameHeader} from '../data/gnome-shell/snip-tux@matteor23.github.io/protocol.js';
 import {monitorTuple, windowTuple} from '../data/gnome-shell/snip-tux@matteor23.github.io/geometry.js';
 
 let failures = 0;
@@ -64,6 +64,15 @@ const window = windowTuple({x: 10, y: 20, width: 640, height: 480}, 'Editor', 'a
 check('window tuple carries geometry, title and class',
     window[0] === 10 && window[1] === 20 && window[2] === 640 &&
     window[3] === 480 && window[4] === 'Editor' && window[5] === 'app');
+
+check('begin pid is read from the GJS argument array', beginPid([1234]) === 1234);
+let badPid = false;
+try {
+    beginPid([0]);
+} catch (error) {
+    badPid = error instanceof RangeError;
+}
+check('zero pid is rejected', badPid);
 
 if (failures > 0) {
     printerr(`${failures} test(s) failed`);

@@ -14,7 +14,7 @@ import Shell from 'gi://Shell';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {PROTOCOL_VERSION, frameHeader} from './protocol.js';
+import {PROTOCOL_VERSION, beginPid, frameHeader} from './protocol.js';
 import {monitorTuple, windowTuple} from './geometry.js';
 
 const BUS_NAME = 'io.github.MatteoR23.snip_tux.Gnome';
@@ -113,7 +113,7 @@ export default class SnipTuxExtension extends Extension {
             return;
         }
 
-        const [pid] = params.deepUnpack();
+        const pid = beginPid(params);
         const capture = {
             pid,
             invocation,

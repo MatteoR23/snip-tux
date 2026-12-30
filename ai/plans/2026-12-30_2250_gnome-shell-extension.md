@@ -4,7 +4,7 @@
 
 - Stato: in corso
 - Avanzamento: 4/5 passi (80%)
-- Ultimo aggiornamento: 2026-12-30 2306
+- Ultimo aggiornamento: 2026-12-30 2313
 - In corso: E5 — verifica reale GNOME, PSS e chiusura
 - Bloccato da: serve la verifica manuale su GNOME Wayland reale multi-monitor e la misura PSS
 - Prossima azione: provare l'estensione su GNOME Wayland reale e misurare il PSS
@@ -256,7 +256,7 @@ Non cambiano:
 - [ ] Piano aggiornato e spostato in `ai/plans/completed/` nel commit di
       chiusura.
 
-## Esito parziale (2026-12-30 2306)
+## Esito parziale (2026-12-30 2313)
 
 - **E1 — fatto.** Estensione in
   `data/gnome-shell/snip-tux@matteor23.github.io/` con servizio D-Bus di
@@ -288,10 +288,16 @@ Non cambiano:
 - **E5 — in corso.** RPM 0.5.0 installato in locale sull’host Fedora 45;
   l’estensione è stata aggiunta a `org.gnome.shell enabled-extensions` con
   `disable-user-extensions=false` e sarà caricata da GNOME Shell al prossimo
-  login (Wayland non rilegge le estensioni appena installate). Restano da
-  verificare su GNOME reale freeze/overlay, modalità, cross-monitor,
-  DPI/rotazione, fallback disabilitando l’estensione e PSS. Non dichiaro
-  verificato ciò che non è stato provato in sessione GNOME reale.
+  login (Wayland non rilegge le estensioni appena installate). Dopo il login
+  su Fedora 45 / GNOME 51.2 l’estensione risulta ACTIVE e `--doctor` riporta
+  `gnome_extension: ready (version 1, path gnome-extension)`. Il primo test
+  reale ha rivelato che `BeginAsync` usava `params.deepUnpack()` mentre GJS
+  passa già l’array dei parametri: l’errore faceva ricadere Snip Tux
+  silenziosamente sull’opzione 2. Corretto in `beginPid()` con test JS,
+  estensione ricaricata con disable/enable senza logout e RPM ricompilato e
+  reinstallato. Restano da verificare l’overlay proprio dopo il fix,
+  cross-monitor, DPI/rotazione, fallback disabilitando l’estensione e PSS. Non
+  dichiaro verificato ciò che non è stato provato in sessione GNOME reale.
 
 ## Rischi e fallback
 
