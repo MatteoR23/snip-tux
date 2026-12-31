@@ -1,0 +1,75 @@
+Source: snip-tux
+Section: graphics
+Priority: optional
+Maintainer: MatteoR91 <matteorosada@gmail.com>
+Build-Depends:
+ debhelper-compat (= 14),
+ dh-cargo,
+ cargo:native,
+ rustc:native (>= 1.92),
+ libstd-rust-dev,
+ pkgconf,
+ libgtk-4-dev (>= 4.18),
+ libadwaita-1-dev (>= 1.7),
+ libgtk4-layer-shell-dev,
+ clang,
+ libclang-dev,
+ libtesseract-dev,
+ libleptonica-dev,
+ desktop-file-utils,
+ appstream,
+ librust-anyhow-dev,
+ librust-clap-dev,
+ librust-gdk4-dev,
+ librust-gdk4-wayland-dev,
+ librust-gdk4-x11-dev,
+ librust-gio-dev,
+ librust-glib-dev,
+ librust-glib-unix-dev,
+ librust-gtk4-dev,
+ librust-gtk4-layer-shell-dev,
+ librust-image-dev,
+ librust-leptess-dev,
+ librust-libadwaita-dev,
+ librust-memmap2-dev,
+ librust-serde-dev,
+ librust-tempfile-dev,
+ librust-thiserror-dev,
+ librust-toml-edit-dev,
+ librust-tracing-dev,
+ librust-tracing-subscriber-dev,
+ librust-wayland-client-dev,
+ librust-wayland-protocols-dev,
+ librust-wayland-protocols-wlr-dev,
+ librust-x11rb-dev
+Standards-Version: 4.7.4
+Homepage: https://github.com/MatteoR23/snip-tux
+Vcs-Git: https://github.com/MatteoR23/snip-tux.git
+Vcs-Browser: https://github.com/MatteoR23/snip-tux
+
+Package: snip-tux
+Architecture: any
+Multi-Arch: foreign
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Recommends: tesseract-ocr-eng, tesseract-ocr-ita
+Built-Using: ${cargo:Built-Using}
+Static-Built-Using: ${cargo:Static-Built-Using}
+Description: Native Linux screenshot and annotation tool
+ Snip Tux is a native screenshot and annotation tool for Linux with a
+ frozen-screen capture workflow. A capture starts immediately, in rectangle,
+ single window, whole desktop, or free-form mode, with a floating bar over the
+ frozen screen to switch mode before selecting. Multi-monitor layouts with
+ mixed DPI and rotated outputs are kept correct.
+ .
+ Captures open an editor with crop, pen, highlighter, eraser, ruler, undo/redo
+ and fit/100% zoom, then go to the clipboard or to disk as PNG, JPEG or WebP.
+ .
+ X11 and Wayland are supported. On Wayland the desktop is captured through the
+ screenshot portal, with a layer-shell surface on KDE. On GNOME an optional
+ GNOME Shell extension provides the compositor freeze, Snip Tux's own overlay
+ and cross-monitor selection; without it Snip Tux falls back to GNOME's native
+ interactive screenshot UI. The extension is installed but never enabled
+ automatically and is not part of the Flatpak. OCR reads text from the capture.
+ A tray icon, held by a supervisor that does not initialize GTK, can keep the
+ last capture in the clipboard when no clipboard manager is running; every
+ capture runs as a separate process that exits when the editor closes.

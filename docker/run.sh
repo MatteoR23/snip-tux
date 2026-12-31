@@ -19,6 +19,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 LOCAL_IMAGE="snip-tux-local:dev"
 LOCAL_FEDORA_IMAGE="snip-tux-local:fedora"
+LOCAL_DEBIAN_SID_IMAGE="snip-tux-local:debian-sid"
 
 CACHE_DIR="${XDG_CACHE_HOME:-${HOME}/.cache}/snip-tux-docker"
 CARGO_CACHE="${CACHE_DIR}/cargo"
@@ -54,23 +55,37 @@ if [[ "${TARGET}" == "image" ]]; then
         --tag "${LOCAL_FEDORA_IMAGE}" \
         --quiet \
         "${ROOT}"
+    printf '==> building %s\n' "${LOCAL_DEBIAN_SID_IMAGE}"
+    docker build \
+        --file "${ROOT}/docker/debian-sid/Dockerfile" \
+        --tag "${LOCAL_DEBIAN_SID_IMAGE}" \
+        --quiet \
+        "${ROOT}"
     printf 'run them with: SNIP_TUX_IMAGE=%s ./docker/run.sh test\n' "${LOCAL_IMAGE}"
     printf 'rpm: SNIP_TUX_FEDORA_IMAGE=%s ./docker/run.sh rpm\n' "${LOCAL_FEDORA_IMAGE}"
+    printf 'deb-src: SNIP_TUX_DEBIAN_SID_IMAGE=%s ./docker/run.sh deb-src\n' "${LOCAL_DEBIAN_SID_IMAGE}"
     exit 0
 fi
 
 # Image resolution.
 #
-# SNIP_TUX_IMAGE (or SNIP_TUX_FEDORA_IMAGE for the rpm target) is used verbatim
-# and never pulled: that is how a local build or a throwaway override is
-# selected. Otherwise the matching image.lock provides the published image,
-# pinned by digest so two machines cannot silently run different layers.
-if [[ "${TARGET}" == "rpm" ]]; then
+# SNIP_TUX_IMAGE (or the Fedora / Debian sid overrides for their targets) is
+# used verbatim and never pulled: that is how a local build or a throwaway
+# override is selected. Otherwise the matching image.lock provides the
+# published image, pinned by digest so two machines cannot silently run
+# different layers.
+if [[ "${TARGET}" == "rpm" || "${TARGET}" == "fedora-srpm" ]]; then
     LOCK_FILE="${ROOT}/docker/fedora/image.lock"
     LOCK_IMAGE_KEY="SNIP_TUX_FEDORA_IMAGE"
     LOCK_DIGEST_KEY="SNIP_TUX_FEDORA_DIGEST"
     OVERRIDE_IMAGE="${SNIP_TUX_FEDORA_IMAGE:-}"
     TARGET_CACHE_SUBDIR="fedora"
+elif [[ "${TARGET}" == "deb-src" ]]; then
+    LOCK_FILE="${ROOT}/docker/debian-sid/image.lock"
+    LOCK_IMAGE_KEY="SNIP_TUX_DEBIAN_SID_IMAGE"
+    LOCK_DIGEST_KEY="SNIP_TUX_DEBIAN_SID_DIGEST"
+    OVERRIDE_IMAGE="${SNIP_TUX_DEBIAN_SID_IMAGE:-}"
+    TARGET_CACHE_SUBDIR="debian-sid"
 else
     LOCK_FILE="${ROOT}/docker/image.lock"
     LOCK_IMAGE_KEY="SNIP_TUX_IMAGE"

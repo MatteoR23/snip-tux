@@ -7,7 +7,9 @@
 #   test-x11      headless Xvfb capture check
 #   build         release build
 #   deb           release build + .deb into dist/
+#   deb-src       Debian source package + lintian into dist/
 #   rpm           release build + Fedora .rpm into dist/
+#   fedora-srpm   Fedora source RPM + vendor tarball into dist/
 #   tarball       release build + tarball into dist/
 #   pkgbuild      lint packaging/arch/PKGBUILD
 #   check-assets  validate desktop entry, AppStream metadata, man page
@@ -311,6 +313,46 @@ cmd_deb() {
     ls -lh "${ROOT}"/dist/*.deb
 }
 
+cmd_deb_src() {
+    local version tag work
+    version="$(crate_version)"
+    tag="v${version}"
+    git -C "${ROOT}" rev-parse -q --verify "refs/tags/${tag}" >/dev/null \
+        || fail "missing tag ${tag}: the Debian source package is built from a release tag"
+    require_file "${ROOT}/packaging/debian/control"
+
+    work="$(mktemp -d)"
+    CLEANUP_DIRS="${CLEANUP_DIRS} ${work}"
+    mkdir -p "${work}/snip-tux-${version}"
+    git -C "${ROOT}" archive --format=tar --prefix="snip-tux-${version}/" "${tag}" \
+        | gzip -n > "${work}/snip-tux_${version}.orig.tar.gz"
+    git -C "${ROOT}" archive --format=tar "${tag}" \
+        | tar -x -C "${work}/snip-tux-${version}"
+    mkdir -p "${work}/snip-tux-${version}/debian"
+    cp -a "${ROOT}/packaging/debian/." "${work}/snip-tux-${version}/debian/"
+
+    log "dpkg-buildpackage"
+    (
+        cd "${work}/snip-tux-${version}"
+        dpkg-buildpackage -us -uc -sa
+    )
+
+    log "lintian"
+    lintian --fail-on error "${work}"/snip-tux_*.changes
+
+    mkdir -p "${ROOT}/dist"
+    install -m 0644 "${work}"/snip-tux_"${version}"-1* "${ROOT}/dist/"
+    install -m 0644 "${work}"/snip-tux_"${version}".orig.tar.* "${ROOT}/dist/"
+    local dbgsym
+    for dbgsym in "${work}"/snip-tux-dbgsym_"${version}"-1*.deb; do
+        [[ -e "${dbgsym}" ]] || continue
+        install -m 0644 "${dbgsym}" "${ROOT}/dist/"
+    done
+    ls -lh "${ROOT}"/dist/snip-tux_"${version}"-1* \
+        "${ROOT}"/dist/snip-tux_"${version}".orig.tar.* \
+        "${ROOT}"/dist/snip-tux-dbgsym_"${version}"-1*.deb
+}
+
 cmd_rpm() {
     cmd_build
 
@@ -354,6 +396,47 @@ cmd_rpm() {
     mkdir -p "${ROOT}/dist"
     install -m 0644 "${rpm}" "${ROOT}/dist/"
     ls -lh "${ROOT}/dist/$(basename "${rpm}")"
+}
+
+cmd_fedora_srpm() {
+    local version top srpm vendor
+    version="$(crate_version)"
+    top="$(mktemp -d)"
+    CLEANUP_DIRS="${CLEANUP_DIRS} ${top}"
+
+    log "fetching Fedora source tarball"
+    mkdir -p "${top}/BUILD" "${top}/RPMS" "${top}/SOURCES" "${top}/SPECS" \
+        "${top}/SRPMS" "${top}/rpmdb"
+    curl -fsSL -o "${top}/SOURCES/snip-tux-${version}.tar.gz" \
+        "https://github.com/MatteoR23/snip-tux/archive/refs/tags/v${version}.tar.gz"
+    tar -xzf "${top}/SOURCES/snip-tux-${version}.tar.gz" -C "${top}/BUILD"
+
+    log "vendoring crates from Cargo.lock"
+    (
+        cd "${top}/BUILD/snip-tux-${version}"
+        cargo vendor --locked vendor >/dev/null
+    )
+    tar --sort=name --mtime='UTC 2020-01-01' --owner=0 --group=0 \
+        --numeric-owner -C "${top}/BUILD/snip-tux-${version}" \
+        -cJf "${top}/SOURCES/snip-tux-${version}-vendor.tar.xz" vendor
+
+    log "staging Fedora spec"
+    cp "${ROOT}/packaging/fedora/snip-tux.spec" "${top}/SPECS/snip-tux.spec"
+
+    log "rpmbuild -bs"
+    rpmbuild -bs \
+        --define "_topdir ${top}" \
+        --define "_dbpath ${top}/rpmdb" \
+        "${top}/SPECS/snip-tux.spec"
+
+    srpm="$(find "${top}/SRPMS" -type f -name "snip-tux-${version}-*.src.rpm" -print -quit)"
+    vendor="${top}/SOURCES/snip-tux-${version}-vendor.tar.xz"
+    [[ -n "${srpm}" ]] || fail "rpmbuild did not produce an SRPM"
+    mkdir -p "${ROOT}/dist"
+    install -m 0644 "${srpm}" "${ROOT}/dist/"
+    install -m 0644 "${vendor}" "${ROOT}/dist/"
+    ls -lh "${ROOT}/dist/$(basename "${srpm}")" \
+        "${ROOT}/dist/$(basename "${vendor}")"
 }
 
 cmd_tarball() {
@@ -419,7 +502,9 @@ case "${TARGET}" in
     test) cmd_test ;;
     build) cmd_build ;;
     deb) cmd_deb ;;
+    deb-src) cmd_deb_src ;;
     rpm) cmd_rpm ;;
+    fedora-srpm) cmd_fedora_srpm ;;
     tarball) cmd_tarball ;;
     pkgbuild) cmd_pkgbuild ;;
     check-assets) cmd_check_assets ;;
@@ -427,6 +512,6 @@ case "${TARGET}" in
     gui) cmd_gui "$@" ;;
     doctor) cmd_doctor ;;
     shell) cmd_shell "$@" ;;
-    -h | --help | help) sed -n '3,18p' "$0" | sed 's/^# \{0,1\}//' ;;
+    -h | --help | help) sed -n '3,20p' "$0" | sed 's/^# \{0,1\}//' ;;
     *) fail "unknown target: ${TARGET} (try: help)" ;;
 esac

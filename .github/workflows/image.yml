@@ -16,12 +16,16 @@ on:
     paths:
       - docker/Dockerfile
       - docker/fedora/Dockerfile
+      - docker/debian-sid/Dockerfile
+      - docker/debian-sid/rust-packages.txt
       - docker/entrypoint.sh
       - .github/workflows/image.yml
   pull_request:
     paths:
       - docker/Dockerfile
       - docker/fedora/Dockerfile
+      - docker/debian-sid/Dockerfile
+      - docker/debian-sid/rust-packages.txt
       - docker/entrypoint.sh
       - .github/workflows/image.yml
   workflow_dispatch:
@@ -76,6 +80,25 @@ jobs:
           platforms: linux/amd64
           push: false
           cache-from: type=gha,scope=snip-tux-fedora-image
+
+  validate-debian-sid:
+    name: validate debian sid / amd64 / no push
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - name: Build Debian sid image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: ./docker/debian-sid/Dockerfile
+          platforms: linux/amd64
+          push: false
+          cache-from: type=gha,scope=snip-tux-debian-sid-image
 
   publish:
     name: publish / amd64 + arm64
@@ -188,6 +211,61 @@ jobs:
           cache-from: type=gha,scope=snip-tux-fedora-image
           cache-to: type=gha,scope=snip-tux-fedora-image,mode=max
 
+  publish-debian-sid:
+    name: publish debian sid / amd64 + arm64
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.resolve.outputs.ref }}
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - name: Resolve image name
+        id: resolve
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          # GHCR requires a lowercase repository name.
+          name="ghcr.io/${OWNER,,}/snip-tux-debian-sid-dev"
+          {
+            printf 'name=%s\n' "${name}"
+            printf 'ref=%s:%s\n' "${name}" "${IMAGE_TAG}"
+            printf 'short=%s\n' "$(git rev-parse --short=7 HEAD)"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: ./docker/debian-sid/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ steps.resolve.outputs.name }}:${{ env.IMAGE_TAG }}
+            ${{ steps.resolve.outputs.name }}:sha-${{ steps.resolve.outputs.short }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.description=Snip Tux Debian sid source-package build environment
+          cache-from: type=gha,scope=snip-tux-debian-sid-image
+          cache-to: type=gha,scope=snip-tux-debian-sid-image,mode=max
+
   # An image is never pinned before it has run the whole suite. The reference
   # tested here is the digest, which is what the repository will pin.
   verify:
@@ -264,7 +342,38 @@ jobs:
       - name: Build the RPM with the published digest
         env:
           SNIP_TUX_FEDORA_IMAGE: ${{ needs.publish-fedora.outputs.image }}@${{ needs.publish-fedora.outputs.digest }}
-        run: ./docker/run.sh rpm
+        run: |
+          ./docker/run.sh rpm
+          ./docker/run.sh fedora-srpm
+
+  verify-debian-sid:
+    name: verify published Debian sid digest
+    needs: publish-debian-sid
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pull the published digest
+        env:
+          IMAGE: ${{ needs.publish-debian-sid.outputs.image }}
+          DIGEST: ${{ needs.publish-debian-sid.outputs.digest }}
+        run: docker pull "${IMAGE}@${DIGEST}"
+
+      - name: Build the Debian source package with the published digest
+        env:
+          SNIP_TUX_DEBIAN_SID_IMAGE: ${{ needs.publish-debian-sid.outputs.image }}@${{ needs.publish-debian-sid.outputs.digest }}
+        run: ./docker/run.sh deb-src
 
   # The digest, not the tag, is what the repository pins. It makes a run
   # reproducible and immune to the race between a push and this commit.
@@ -272,7 +381,13 @@ jobs:
     name: pin digests
     # The publish jobs are direct dependencies too, otherwise their outputs are
     # not available in the `needs` context and the locks would be written empty.
-    needs: [publish, verify, publish-fedora, verify-fedora]
+    needs:
+      - publish
+      - verify
+      - publish-fedora
+      - verify-fedora
+      - publish-debian-sid
+      - verify-debian-sid
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -289,8 +404,10 @@ jobs:
           DIGEST: ${{ needs.publish.outputs.digest }}
           FEDORA_IMAGE: ${{ needs.publish-fedora.outputs.image }}
           FEDORA_DIGEST: ${{ needs.publish-fedora.outputs.digest }}
+          DEBIAN_SID_IMAGE: ${{ needs.publish-debian-sid.outputs.image }}
+          DEBIAN_SID_DIGEST: ${{ needs.publish-debian-sid.outputs.digest }}
         run: |
-          if [[ -z "${IMAGE}" || -z "${DIGEST}" || -z "${FEDORA_IMAGE}" || -z "${FEDORA_DIGEST}" ]]; then
+          if [[ -z "${IMAGE}" || -z "${DIGEST}" || -z "${FEDORA_IMAGE}" || -z "${FEDORA_DIGEST}" || -z "${DEBIAN_SID_IMAGE}" || -z "${DEBIAN_SID_DIGEST}" ]]; then
             printf 'error: a publish job reported no image or digest\n' >&2
             exit 1
           fi
@@ -316,12 +433,21 @@ jobs:
           SNIP_TUX_FEDORA_DIGEST=${FEDORA_DIGEST}
           EOF
 
+          cat > docker/debian-sid/image.lock <<EOF
+          # Generated by .github/workflows/image.yml. Do not edit by hand.
+          #
+          # The published Debian unstable source-package build image, pinned by
+          # digest so source builds and lintian run on exactly the same layers.
+          SNIP_TUX_DEBIAN_SID_IMAGE=${DEBIAN_SID_IMAGE}
+          SNIP_TUX_DEBIAN_SID_DIGEST=${DEBIAN_SID_DIGEST}
+          EOF
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docker/image.lock docker/fedora/image.lock
+          git add docker/image.lock docker/fedora/image.lock docker/debian-sid/image.lock
 
           if git diff --cached --quiet; then
-            printf 'image.lock already pins %s and %s\n' "${DIGEST}" "${FEDORA_DIGEST}"
+            printf 'image.lock already pins %s, %s and %s\n' "${DIGEST}" "${FEDORA_DIGEST}" "${DEBIAN_SID_DIGEST}"
             exit 0
           fi
 

@@ -31,9 +31,14 @@ RUN dnf -y --setopt=install_weak_deps=False install \
         libadwaita-devel \
         gtk4-layer-shell-devel \
         clang \
+        clang-devel \
         tesseract-devel \
         leptonica-devel \
         rpm-build \
+        cargo-rpm-macros \
+        desktop-file-utils \
+        appstream \
+        rpmlint \
         tar \
         gzip \
         xz \

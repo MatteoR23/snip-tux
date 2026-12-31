@@ -24,9 +24,17 @@ build:
 deb:
 	./docker/run.sh deb
 
+# Debian source package + lintian into dist/
+deb-src:
+	./docker/run.sh deb-src
+
 # Fedora RPM into dist/
 rpm:
 	./docker/run.sh rpm
+
+# Fedora source RPM + vendor tarball into dist/
+fedora-srpm:
+	./docker/run.sh fedora-srpm
 
 # release tarball into dist/
 tarball:
